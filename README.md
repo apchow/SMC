@@ -379,12 +379,12 @@ uv run pytest -q
 uv run agrisim doctor
 ```
 
-All **258 tests** run offline. CI is configured on both `windows-latest` and `ubuntu-latest` alongside a hardware rebuild/audit job (`hardware/rover-v1..v3`) and the `agribench` quick tier. Coverage includes geometry and safety guards (0 plant contacts over 20 random fields), truth-swap leak detection, byte-identical determinism, physical soil water conservation, censored truncated-normal mapping, Phase 1 calibration fits, Phase 2 CRC32 transport & `SafetyGuard`, Phase 3 offline/cached debrief contradiction checks, Phase 6 irrigation & water regret, Phase 7 `doctor`, WAL SQLite `RunStore`, Hugging Face Space routes/security headers, PPO archive SHA-256 verification, and Rover V3 viewer sync.
+All tests run offline. CI is configured on both `windows-latest` and `ubuntu-latest` alongside a hardware rebuild/audit job (`hardware/`) and the `agribench` quick tier. Coverage includes geometry and safety guards (0 plant contacts over 20 random fields), truth-swap leak detection, byte-identical determinism, physical soil water conservation, censored truncated-normal mapping, Phase 1 calibration fits, Phase 2 CRC32 transport & `SafetyGuard`, Phase 3 offline/cached debrief contradiction checks, Phase 6 irrigation & water regret, Phase 7 `doctor`, WAL SQLite `RunStore`, Hugging Face Space routes/security headers, PPO archive SHA-256 verification, and Rover V3 viewer sync.
 
 Regenerate all matplotlib charts and `survey.gif`/`survey.mp4` from real runs:
 
 ```powershell
-uv run python scripts/make_media.py --results runs/eval_20261013T182355Z/results.csv
+uv run python scripts/make_media.py
 ```
 
 ---
@@ -454,7 +454,7 @@ configs/            demo.yaml, verdict_rules.yaml, and scenarios/*.yaml
 benchmarks/         agribench protocol (README.md), solution.yaml, and frozen v1/ suite
 hardware/rover-v5/  newest AgriRover design (model.mjs, clash, heat and lift checks, Blender model, pictures)
 hardware/rover-v3/  production-intent AgriRover V3 (model.mjs, calc, bom.csv, drawings, blueprints, 45-check audit, S0_BENCH_PROTOCOL.md)
-tests/              258 pytest tests across all modules
+tests/              pytest tests for every module
 scripts/            make_media.py, deploy_huggingface_space.py, calibrate_cookfarm.py, soil_timelapse.py, demo_video/, check_licenses.ps1
 ai_agronomist/      local Ollama/Streamlit debrief extension (independent of src/agrisim)
 docs/               india_farm2sim_rd/ (India data catalog, farm2sim image-to-YAML/Python spec, 10-crop x 5-soil library, 2026 competitor moat, M13-M20 playbook & templates), DATA_SOURCING_AND_INGESTION.md, CALIBRATION.md, FUTURE_SCOPE.md, PRODUCTION_PLAN.md, LLM_COMPARISON.md, pitch/, img/, media/

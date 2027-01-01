@@ -126,7 +126,7 @@ uv run pytest -q
 .\scripts\check_licenses.ps1
 ```
 
-Expected: all checks pass, **207 tests** pass, zero GPL/AGPL/LGPL dependencies.
+Expected: all checks pass, the tests pass, zero GPL/AGPL/LGPL dependencies.
 
 ### Step 3: Run existing simulation, calibration, irrigation, and web pipelines
 

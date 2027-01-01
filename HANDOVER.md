@@ -10,7 +10,7 @@ Run both suites with the [operator commands](docs/IDT_OPERATIONS.md). The [v2 pr
 
 ## Earlier IDT update · 31 December 2026
 
-Start with the [current review](docs/IDT_REVIEW.md), [live demonstration](docs/IDT_DEMO.md), and [operator guide](docs/IDT_OPERATIONS.md). The local implementation adds five India scenarios, a guided walk, experimental world loading, external drift kriging, two soil layers, local archive and recovery, and an [India development pilot](benchmarks/v2/README.md#earlier-india-development-pilot). The new fields are absent from the previous public deployment. See the [performance audit](docs/PERFORMANCE_AUDIT.md) for the three optimisation rounds and repeatable measurement commands. The working tree passed 258 tests, 29 config checks and the 1,920-run v1 regression. The Kolar seed-7 demonstration is Partial. The next evidence needed is a measured plot with paired cores, emitter flow and wet/dry force records.
+Start with the [current review](docs/IDT_REVIEW.md), [live demonstration](docs/IDT_DEMO.md), and [operator guide](docs/IDT_OPERATIONS.md). The local implementation adds five India scenarios, a guided walk, experimental world loading, external drift kriging, two soil layers, local archive and recovery, and an [India development pilot](benchmarks/v2/README.md#earlier-india-development-pilot). The new fields are absent from the previous public deployment. See the [performance audit](docs/PERFORMANCE_AUDIT.md) for the three optimisation rounds and repeatable measurement commands. The working tree passed its tests, 29 config checks and the 1,920-run v1 regression. The Kolar seed-7 demonstration is Partial. The next evidence needed is a measured plot with paired cores, emitter flow and wet/dry force records.
 
 ### Historical baseline of 22 December 2026
 
@@ -80,7 +80,7 @@ Work through these in order and tick each one. "Expected" values came from the t
 | A1 | `uv run ruff check .` | `All checks passed!` |
 | A2 | `uv run ruff format --check .` | all files already formatted |
 | A3 | `uv run mypy` | `Success: no issues found in 32 source files` |
-| A4 | `uv run pytest -q` | `207 passed` (about 85 to 120 s) |
+| A4 | `uv run pytest -q` | all tests pass |
 | A5 | `.\scripts\check_licenses.ps1` | exit code 0, with no GPL, AGPL or LGPL package listed |
 
 ### B. One survey

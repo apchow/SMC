@@ -41,10 +41,4 @@ Every `--audit` must end with `audit passed`. Run the plain `--audit` build firs
 - `--rail=<mm>` audits the probe module shifted along its rail (negative is toward the rover's right).
 - `--twist=<mm>` audits the pads raised under the front-left and rear-right wheels.
 
-Then copy the model to the 3D replay, which builds its rover from it (a test fails until the copies match):
-
-```powershell
-Copy-Item hardware/rover-v2/model.mjs src/agrisim/viewer3d/rover-model.mjs
-```
-
 Commit the regenerated `CALCULATIONS.md`, SVG and HTML files: CI rebuilds them and fails if they differ. If the footprint or probe cycle changes, update [configs/scenarios/rover_v2.yaml](../../configs/scenarios/rover_v2.yaml) to match.

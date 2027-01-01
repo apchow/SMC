@@ -79,7 +79,7 @@ Always also set explicit `field_capacity` and `wilting_point` overrides in `Phys
 
 ### 3.2 Five major Indian agricultural soil profiles
 
-Ready-to-use YAML files for all five profiles are in `docs/india_farm2sim_rd/templates/soils/`.
+Ready-to-use YAML files for all five profiles are in `configs/soils/`.
 
 | Soil profile & Indian belts | `texture` base | Bulk density (g/cm^3) | `theta_s` | `ks_mm_per_h` | `FC / WP / AWC` (VWC) | `psi_s_cm` / `b` / `crust_factor` | Cone resistance (MPa): moist -> dry | Dry-season `ET0` (mm/d) | Mechanical & sensor caveats for AgriRover V3 |
 |---|---|---|---|---|---|---|---|---|---|

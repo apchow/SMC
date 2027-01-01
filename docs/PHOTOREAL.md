@@ -1,6 +1,6 @@
 # Photoreal graphics preset
 
-An optional look for the 3D replay. High is unchanged and stays the normal choice. Photoreal is fetched only when someone picks it under Help, Graphics quality, or opens the viewer with `?quality=photoreal`. Auto never picks it.
+An optional look for the 3D replay. High is unchanged. The Vercel app opens in Photoreal; elsewhere High stays the normal choice. Photoreal is fetched only when someone picks it under Help, Graphics quality, or opens the viewer with `?quality=photoreal`. Auto never picks it.
 
 It changes drawing only. No Python file under `src/` changes, so paths, times, readings, RMSE, F1 and valve outputs are the same as before.
 

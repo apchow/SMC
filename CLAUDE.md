@@ -24,7 +24,7 @@ Claude must never appear as an author, committer or contributor of this reposito
 | `design/` | Design specifications (`DESIGN.md`) and HTML/image mockups |
 | `models/` | Trained RL policy artifacts (`ppo_v1/`) |
 | `benchmarks/` | agribench: `README.md` (protocol), `solution.yaml` (our entry), `v1/` (frozen) |
-| `ai_agronomist/` | The AI debrief layer, outside the package: `write_debrief.py`, `run_mission.py`, `control_centre_app.py` (Streamlit), `demo_pipeline.py`, `setup_models.bat`, `modelfiles/`. Run its scripts from the repository root |
+| `ai_agronomist/` | The AI debrief layer, outside the package: `write_debrief.py`, `run_mission.py`, `control_centre_app.py` (Streamlit), `setup_models.bat`, `modelfiles/`. Run its scripts from the repository root |
 | `huggingface_space/` | The app (Space `Auenchanters/SMC`, and the laptop): `app.py` (`gr.Server`: pages plus JSON routes), `web/` (the Simulator and Console pages), a trimmed `requirements.txt`, the Space `README.md`. Deploy with `scripts/deploy_huggingface_space.py`, which adds `src/agrisim` and `configs/`, or to Vercel with `scripts/deploy_vercel.py` (same files; stateless, so the run id holds the request) |
 | `scripts/` | One-off tools: `calibrate_cookfarm.py`, `soil_timelapse.py`, `make_media.py`, `demo_video/`, the demo and licence-check scripts |
 | `hardware/` | Rover designs in Node.js; `rover-v3/` (production-intent design mirrored in `viewer3d/` and audited in CI), `rover-v2/` (superseded concept), `rover-v1/` (first draft), `rover-v2-lite/` (low-cost prototype), `rover-mini/` (narrow-row design, 3D model only), `rover-v4/` (layout model that fixes five v3 faults), `rover-v5/` (v4 with a low two-stage probe lift and a closed body; design only) |

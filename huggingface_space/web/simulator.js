@@ -55,6 +55,7 @@ function display(run, autoplay = false) {
   } else {
     const params = new URLSearchParams({scene: run ? '/api/run/scene.json?id=' + id : '/api/example/scene.json'});
     if (!autoplay) params.set('paused', '');
+    if (SurveyHistory.on) params.set('prefer', 'photoreal'); // the Vercel site opens in Photoreal until a visitor picks another look
     if (!run) params.set('example', '');
     else if (!autoplay) params.set('completed', '');
     replay.src = '/viewer/index.html?' + params;

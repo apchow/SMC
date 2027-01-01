@@ -606,4 +606,5 @@ def set_rules(
 
 demo = app  # the Hugging Face runtime looks for `demo`
 if __name__ == "__main__":
-    demo.launch(ssr_mode=False)
+    # Gradio serves an upload route to anyone; this app uploads nothing.
+    demo.launch(ssr_mode=False, max_file_size="1kb")

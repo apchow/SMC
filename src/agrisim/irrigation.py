@@ -9,7 +9,7 @@ import csv
 import json
 import math
 import os
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
@@ -39,7 +39,7 @@ class ZoneRecommendation:
     deficit_vwc: float
     litres: float
     confidence: float
-    status: Literal["IRRIGATE", "OK", "OVERWET"]
+    status: Literal["IRRIGATE", "OK", "OVERWET", "NO_DATA"]
 
 
 @dataclass(frozen=True)
@@ -111,6 +111,7 @@ def build_irrigation_plan(
     overwet_vwc: float = 0.40,
     z_alpha: float = 1.0,
     segments_per_row: int = 1,
+    valid_readings: int | None = None,
 ) -> IrrigationPlan:
     """Compute conservative per-zone irrigation volumes from kriging mean and variance only."""
     if root_depth_m <= 0:
@@ -122,6 +123,9 @@ def build_irrigation_plan(
     target = min(target, cfg.soil.vwc_clip[1])
     sd_grid = np.sqrt(np.where(np.isfinite(var), np.maximum(var, 0.0), np.nan))
     ref_sd = max(cfg.soil.std_vwc, 0.01)
+    # Fewer readings than the mapper needs say nothing about the field: order no water on a guess.
+    too_few = valid_readings is not None and valid_readings < max(2, cfg.mapping.min_readings)
+    no_data = too_few or not np.isfinite(mean).any()
     recs: list[ZoneRecommendation] = []
     for zid, r_idx, s_idx, sx0, sx1, ry, area_m2, mask in _zone_masks(
         layout, grid, segments_per_row
@@ -144,7 +148,7 @@ def build_irrigation_plan(
         )
         if conservative < trigger:
             deficit = max(0.0, target - conservative)
-            status: Literal["IRRIGATE", "OK", "OVERWET"] = "IRRIGATE"
+            status: Literal["IRRIGATE", "OK", "OVERWET", "NO_DATA"] = "IRRIGATE"
         elif z_mean > overwet_vwc:
             deficit = 0.0
             status = "OVERWET"
@@ -153,6 +157,8 @@ def build_irrigation_plan(
             status = "OK"
         litres = deficit * root_depth_m * area_m2 * 1000.0
         conf = float(np.clip(1.0 - z_sd / (2.0 * ref_sd), 0.0, 1.0))
+        if no_data:
+            deficit, litres, conf, status = 0.0, 0.0, 0.0, "NO_DATA"
         recs.append(
             ZoneRecommendation(
                 zone_id=zid,
@@ -400,14 +406,3 @@ def write_valve_schedule_json(
     tmp.write_text(json.dumps(doc, indent=2, allow_nan=False) + "\n", encoding="utf-8")
     os.replace(tmp, path)
     return path
-
-
-def plan_summary_dict(plan: IrrigationPlan) -> dict[str, Any]:
-    """Compact JSON-safe summary dict for API responses and console views."""
-    out: dict[str, Any] = asdict(plan)
-    out["zones"] = [asdict(z) for z in plan.zones]
-    for z in out["zones"]:
-        for k, v in list(z.items()):
-            if isinstance(v, float) and not math.isfinite(v):
-                z[k] = None
-    return out

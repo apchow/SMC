@@ -37,22 +37,23 @@ def new_dir(root: Path, name: str) -> Path:
     raise FileExistsError(f"could not create a new folder for {name} under {root}")
 
 
-def _jsonable(obj: Any) -> Any:
+def json_ready(obj: Any) -> Any:
     """NaN/inf -> None so the output is strict JSON."""
     if isinstance(obj, float):
         return obj if math.isfinite(obj) else None
     if isinstance(obj, dict):
-        return {k: _jsonable(v) for k, v in obj.items()}
+        return {k: json_ready(v) for k, v in obj.items()}
     if isinstance(obj, list | tuple):
-        return [_jsonable(v) for v in obj]
+        return [json_ready(v) for v in obj]
     return obj
 
 
 def metrics_dict(result: "RunResult") -> dict[str, Any]:
-    out: dict[str, Any] = _jsonable(
+    out: dict[str, Any] = json_ready(
         {
             "seed": result.seed,
             "policy": result.policy,
+            **({"aborted": result.aborted} if result.aborted else {}),
             "map": dataclasses.asdict(result.map_metrics),
             "run": dataclasses.asdict(result.run_metrics),
             "soil": {
@@ -161,7 +162,14 @@ def save_run(
         if track is not None and capture is not None:
             capture["path.csv"] = track.getvalue().encode("utf-8")
             (out_dir / "path.csv").write_bytes(capture["path.csv"])
-    plan = build_irrigation_plan(result.cfg, result.layout, result.grid, result.mean, result.var)
+    plan = build_irrigation_plan(
+        result.cfg,
+        result.layout,
+        result.grid,
+        result.mean,
+        result.var,
+        valid_readings=sum(r.valid for r in result.readings),
+    )
     write_irrigation_plan_csv(plan, out_dir / "irrigation_plan.csv")
     write_valve_schedule_json(plan, out_dir / "valve_schedule.json", cfg=result.cfg)
     if capture is None:

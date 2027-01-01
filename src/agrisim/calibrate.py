@@ -25,6 +25,8 @@ from pykrige.ok import OrdinaryKriging
 from scipy import stats
 from scipy.spatial.distance import cdist
 
+from agrisim.io import json_ready
+
 if TYPE_CHECKING:
     from agrisim.config import SimConfig
 
@@ -82,6 +84,7 @@ class HardSoilCalibration:
     overall_failure_rate: float
     estimated_threshold_vwc: float
     dry_failure_rate: float
+    wet_failure_rate: float  # failures above the threshold
 
 
 @dataclass(frozen=True)
@@ -268,12 +271,14 @@ def fit_hard_soil_threshold(readings: list[FieldReading]) -> HardSoilCalibration
     dry_valid = int((v_z <= threshold).sum())
     dry_fail = int((est_at_fail <= threshold).sum())
     dry_rate = dry_fail / max(dry_valid + dry_fail, 1)
+    wet_rate = (len(failed) - dry_fail) / max(len(readings) - dry_valid - dry_fail, 1)
     return HardSoilCalibration(
         n_valid=len(valid),
         n_failed=len(failed),
         overall_failure_rate=round(len(failed) / len(readings), 4),
         estimated_threshold_vwc=round(threshold, 4),
         dry_failure_rate=round(float(np.clip(dry_rate, 0.0, 1.0)), 4),
+        wet_failure_rate=round(float(np.clip(wet_rate, 0.0, 1.0)), 4),
     )
 
 
@@ -296,7 +301,13 @@ def fit_spatial_variogram(
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore")
                 ok = OrdinaryKriging(
-                    xy[:, 0], xy[:, 1], z, variogram_model=variogram_model, pseudo_inv=True
+                    xy[:, 0],
+                    xy[:, 1],
+                    z,
+                    variogram_model=variogram_model,
+                    pseudo_inv=True,
+                    nlags=20,
+                    weight=True,  # the 6-bin unweighted default overshoots the range
                 )
             params = np.asarray(ok.variogram_model_parameters, dtype=np.float64)
             if len(params) >= 3 and np.isfinite(params).all():
@@ -343,20 +354,10 @@ def calibrate_field(
     )
 
 
-def _clean_json(obj: Any) -> Any:
-    if isinstance(obj, float):
-        return obj if math.isfinite(obj) else None
-    if isinstance(obj, dict):
-        return {k: _clean_json(v) for k, v in obj.items()}
-    if isinstance(obj, list):
-        return [_clean_json(v) for v in obj]
-    return obj
-
-
 def write_calibration_json(report: CalibrationReport, path: Path) -> Path:
     """Atomically write strict calibration.json."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    payload = json.dumps(_clean_json(asdict(report)), indent=2, allow_nan=False) + "\n"
+    payload = json.dumps(json_ready(asdict(report)), indent=2, allow_nan=False) + "\n"
     tmp = path.with_suffix(".json.tmp")
     tmp.write_text(payload, encoding="utf-8")
     os.replace(tmp, path)
@@ -375,11 +376,14 @@ def write_calibrated_scenario_yaml(
     v = report.variogram
     lo_clip = round(max(0.02, v.vwc_min - 0.05), 3)
     hi_clip = round(min(0.65, max(v.vwc_max + 0.05, lo_clip + 0.10)), 3)
-    r_m = v.range_m if v.range_m is not None else 8.0
+    # PyKrige's range is where correlation has died out; soil.py wants the e-folding length.
+    per_range = 4 / 7 if v.model == "gaussian" else 1 / 3
+    r_m = v.range_m * per_range if v.range_m is not None else 8.0
     soil: dict[str, Any] = {
         "mean_vwc": v.mean_vwc,
         "std_vwc": max(v.std_vwc, 0.005),
         "corr_length_range": [round(max(0.5, 0.8 * r_m), 2), round(max(1.0, 1.2 * r_m), 2)],
+        "covariance": "gaussian" if v.model == "gaussian" else "exponential",
         "vwc_clip": [lo_clip, hi_clip],
     }
     probe: dict[str, Any] = {}
@@ -387,7 +391,7 @@ def write_calibrated_scenario_yaml(
         probe["bias"] = report.probe.bias_vwc
         probe["noise_std"] = max(report.probe.noise_std_vwc, 0.001)
     if report.hard_soil is not None:
-        probe["failure_prob"] = min(report.hard_soil.overall_failure_rate, 0.2)
+        probe["failure_prob"] = min(report.hard_soil.wet_failure_rate, 0.2)  # dry ones are below
         probe["hard_soil"] = {
             "hard_below": report.hard_soil.estimated_threshold_vwc,
             "width": 0.04,

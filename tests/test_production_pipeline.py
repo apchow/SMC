@@ -7,12 +7,18 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+import yaml
 from typer.testing import CliRunner
 
+from agrisim.advisor import generate_debrief
 from agrisim.calibrate import (
+    CalibrationReport,
+    FieldReading,
     LabPair,
     calibrate_field,
+    fit_hard_soil_threshold,
     fit_probe_calibration,
+    fit_spatial_variogram,
     load_lab_pairs_csv,
     load_readings_csv,
     write_calibrated_scenario_yaml,
@@ -20,6 +26,7 @@ from agrisim.calibrate import (
 )
 from agrisim.cli import app
 from agrisim.config import load
+from agrisim.io import metrics_dict, save_run
 from agrisim.irrigation import (
     build_irrigation_plan,
     evaluate_water_regret,
@@ -33,12 +40,15 @@ from agrisim.robot import (
     SafetyConfig,
     SafetyGuard,
     StreamTransport,
+    Telemetry,
     TransportError,
     decode_frame,
     encode_frame,
     make_loopback_ack_stream,
 )
 from agrisim.sim import run_survey
+from agrisim.soil import gaussian_random_field
+from agrisim.verdict import Facts, load_rules
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -301,3 +311,105 @@ def test_net_mass_pairs_and_depth_guard(tmp_path: Path) -> None:
         lab.write_text(head + f".26,{row},.1\n", encoding="utf8")
         with pytest.raises(ValueError, match="masses"):
             load_lab_pairs_csv(lab)
+
+
+def test_a_survey_with_no_reading_orders_no_water() -> None:
+    cfg = load(REPO / "configs" / "demo.yaml")
+    res = run_survey(cfg, 7, "fixed_spacing", budget=2)
+    nothing = build_irrigation_plan(cfg, res.layout, res.grid, res.mean * np.nan, res.var * np.nan)
+    assert nothing.total_litres == 0 and nothing.zones_to_irrigate == 0
+    assert {z.status for z in nothing.zones} == {"NO_DATA"}
+
+
+def test_geofence_stops_a_rover_that_drifts_off_the_field() -> None:
+    guard = SafetyGuard(load(REPO / "configs" / "demo.yaml"))
+    lost = Telemetry(t_s=0.0, x_m=-500.0, y_m=900.0, theta_rad=0.0, battery_soc=0.9)
+    assert "geofence" in (guard.check_telemetry(lost) or "")
+
+
+def test_a_late_reply_is_skipped_not_answered_with_a_resend() -> None:
+    at = {"t_s": 1.0, "x_m": 1.0, "y_m": 1.0, "theta_rad": 0.0, "battery_soc": 0.9}
+    late = encode_frame({"seq": 1, "ok": True, "telemetry": at})
+    due = encode_frame({"seq": 2, "ok": True, "telemetry": at})
+    tx = io.StringIO()
+    link = StreamTransport(tx, io.StringIO(late + due))
+    assert link.send(RobotCommand(seq=2, kind="PROBE", x_m=1.0, y_m=1.0)).seq == 2
+    assert tx.getvalue().count("\n") == 1  # the probe went out once
+
+
+@pytest.mark.parametrize("policy", ["fixed_plus_recheck", "planned_survey", "dov"])
+def test_robot_run_drives_the_simulated_mission(policy: str) -> None:
+    cfg = load(REPO / "configs" / "demo.yaml")
+    sim = run_survey(cfg, 7, policy, budget=20)
+    real = MissionExecutor(cfg, MockTransport(cfg, seed=7)).run(policy=policy, budget=20).result
+    assert [(r.x, r.y, r.value) for r in real.readings] == pytest.approx(
+        [(r.x, r.y, r.value) for r in sim.readings]
+    )
+
+
+def test_the_log_carries_the_position_error_and_the_probe_does_not() -> None:
+    cfg = load(REPO / "configs" / "demo.yaml")
+    drift = cfg.model_copy(
+        update={"rover": cfg.rover.model_copy(update={"along_row_error_std": 0.3})}
+    )
+    exact, logged = (
+        MissionExecutor(c, MockTransport(c, seed=7)).run(policy="fixed_spacing", budget=6).result
+        for c in (cfg, drift)
+    )
+    assert [r.value for r in logged.readings] == [r.value for r in exact.readings]
+    assert [r.x for r in logged.readings] != [r.x for r in exact.readings]
+
+
+def test_dry_failures_are_not_counted_as_wet_ones() -> None:
+    wet = [FieldReading(t_s=n, x_m=5 + n % 8, y_m=5 + n // 8, value_vwc=0.3) for n in range(40)]
+    dry = [FieldReading(t_s=n, x_m=0.1 * n, y_m=0.0, value_vwc=0.1) for n in range(8)]
+    failed = [FieldReading(t_s=n, x_m=0.1 * n, y_m=0.2, valid=False) for n in range(10)]
+    readings = [*wet, *dry, *failed]
+    hard = fit_hard_soil_threshold(readings)
+    assert hard is not None
+    assert hard.wet_failure_rate < hard.overall_failure_rate / 2
+
+
+def test_two_readings_give_no_plan_and_the_debrief_says_so(tmp_path: Path) -> None:
+    res = run_survey(load(REPO / "configs" / "demo.yaml"), 7, "fixed_spacing", budget=2)
+    save_run(res, tmp_path)
+    schedule = json.loads((tmp_path / "valve_schedule.json").read_text(encoding="utf-8"))
+    assert {v["status"] for v in schedule["valves"]} == {"NO_DATA"}
+    # No model server on this port: the offline text takes over.
+    text = generate_debrief(tmp_path, backend="ollama", base_url="http://127.0.0.1:9/v1")
+    assert text.model == "offline-template"
+    assert "Repeat the survey" in text.markdown and "0 of" not in text.markdown
+
+
+def test_calibration_writes_the_length_the_simulator_uses(tmp_path: Path) -> None:
+    rng = np.random.default_rng(3)
+    field = gaussian_random_field((120, 160), 0.25, 3.0, "exponential", rng)  # 3 m
+    readings = [
+        FieldReading(t_s=float(n), x_m=j * 0.25, y_m=i * 0.25, value_vwc=0.25 + 0.04 * field[i, j])
+        for n, (i, j) in enumerate(
+            zip(rng.integers(0, 120, 400), rng.integers(0, 160, 400), strict=True)
+        )
+    ]
+    report = CalibrationReport(
+        n_readings_raw=400,
+        n_readings_dedup=400,
+        probe=None,
+        hard_soil=None,
+        variogram=fit_spatial_variogram(readings),
+    )
+    out = write_calibrated_scenario_yaml(report, tmp_path / "field.yaml")
+    low, high = yaml.safe_load(out.read_text(encoding="utf-8"))["soil"]["corr_length_range"]
+    assert 1.5 <= (low + high) / 2 <= 4.5
+
+
+def test_an_aborted_mission_is_never_a_success_and_one_reading_orders_no_water() -> None:
+    cfg = load(REPO / "configs" / "demo.yaml")
+    rover = MissionExecutor(cfg, MockTransport(cfg, seed=2, initial_soc=0.34))
+    report = rover.run(policy="fixed_spacing", budget=60)
+    assert report.status != "COMPLETED"
+    rules = load_rules(REPO / "configs" / "verdict_rules.yaml").rules
+    facts = Facts.from_metrics(rules, metrics_dict(report.result))
+    assert facts.verdict == "PARTIAL" and "stopped early" in facts.why
+    res = report.result
+    plan = build_irrigation_plan(cfg, res.layout, res.grid, res.mean, res.var, valid_readings=1)
+    assert plan.total_litres == 0 and {z.status for z in plan.zones} == {"NO_DATA"}

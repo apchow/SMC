@@ -55,7 +55,6 @@ REFERENCES = (  # external accuracy levels for soil moisture (sources in benchma
     ("factory-calibrated probe (TEROS 12 generic)", "rmse", 0.03),
     ("soil-calibrated probe (TEROS 12 specific)", "rmse", 0.02),
 )
-LOCKED = ("suite.yaml", "worlds")  # files under the hash lock (baseline.json is not)
 
 
 class _Spec(BaseModel):
@@ -875,17 +874,6 @@ def gate_status(gates: dict[str, Any]) -> str:
     if gates["saturation"]["passed"] < gates["saturation"]["total"]:
         return "below_saturation"
     return "saturated"
-
-
-def json_ready(value: Any) -> Any:
-    """Normalised metrics can be undefined when no oracle beats the random floor."""
-    if isinstance(value, float) and not math.isfinite(value):
-        return None
-    if isinstance(value, dict):
-        return {k: json_ready(v) for k, v in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [json_ready(v) for v in value]
-    return value
 
 
 def fails(status: str, level: str) -> bool:

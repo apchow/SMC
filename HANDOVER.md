@@ -79,7 +79,7 @@ Work through these in order and tick each one. "Expected" values came from the t
 |---|---|---|
 | A1 | `uv run ruff check .` | `All checks passed!` |
 | A2 | `uv run ruff format --check .` | all files already formatted |
-| A3 | `uv run mypy` | `Success: no issues found in 32 source files` |
+| A3 | `uv run mypy` | `Success: no issues found` |
 | A4 | `uv run pytest -q` | all tests pass |
 | A5 | `.\scripts\check_licenses.ps1` | exit code 0, with no GPL, AGPL or LGPL package listed |
 

@@ -439,11 +439,13 @@ def one_run(id: str, request: Request) -> dict[str, Any]:
     if valve_path.is_file():
         try:
             raw_v = json.loads(valve_path.read_text(encoding="utf-8"))
-            if isinstance(raw_v, dict):
+            # Too few readings: no row, because "0 zones" would read as "no water needed".
+            zones = raw_v.get("valves", []) if isinstance(raw_v, dict) else []
+            if zones and all(z.get("status") != "NO_DATA" for z in zones):
                 valve_summary = {
                     "total_litres": raw_v.get("total_litres"),
                     "zones_to_irrigate": raw_v.get("zones_to_irrigate"),
-                    "zone_count": len(raw_v.get("valves", [])),
+                    "zone_count": len(zones),
                 }
         except (OSError, ValueError):
             valve_summary = None

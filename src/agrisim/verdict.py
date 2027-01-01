@@ -100,6 +100,7 @@ class Facts:
     probes_used: int | None
     valid_probes: int
     lane_coverage: float
+    aborted: str = ""  # why a rover mission stopped early
 
     @classmethod
     def from_metrics(cls, rules: Rules, metrics: dict[str, Any]) -> "Facts":
@@ -140,6 +141,7 @@ class Facts:
             probes_used=probes_used,
             valid_probes=count("valid_probes"),
             lane_coverage=num(run_m, "lane_coverage"),
+            aborted=str(metrics.get("aborted") or ""),
         )
 
     @property
@@ -166,6 +168,8 @@ class Facts:
         given these: left to guess, it invents a reason (it once blamed "0 plant contacts")."""
         r = self.rules
         out = []
+        if self.aborted:
+            out.append(f"the mission stopped early: {self.aborted}")
         if self.plant_contacts < 0:
             out.append("plant contact count is missing from the metrics")
         elif self.plant_contacts > r.max_plant_contacts:

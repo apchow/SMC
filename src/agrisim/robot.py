@@ -5,6 +5,7 @@ hardware-in-the-loop serial/radio links and the offline deterministic `MockTrans
 exact same mission planner, safety checks, and run-folder/3D-replay writers.
 """
 
+import dataclasses
 import io
 import json
 import math
@@ -20,11 +21,11 @@ from agrisim.field import FieldLayout, ProbeSite
 from agrisim.mapping import GridSpec
 from agrisim.metrics import map_metrics, run_metrics, truth_on_grid
 from agrisim.planning import LaneGraph, LanePlanner, Plan, Waypoint
-from agrisim.policies import FIXED, Context, make_policy
+from agrisim.policies import FIXED, FIXED_PLUS, make_policy
 from agrisim.rover import RoverState
 from agrisim.safety import PlantContact, path_contacts
 from agrisim.sensor import MoistureProbe, ProbeReading
-from agrisim.sim import RunResult, Truth, map_now, world_rngs
+from agrisim.sim import RunResult, Truth, adaptive_legs, map_now, world_rngs
 from agrisim.soil import SoilTruth
 from agrisim.weather import SoilDynamics
 
@@ -102,7 +103,7 @@ class SafetyConfig:
     min_battery_soc: float = 0.30  # Rover V3 return-to-dock SoC (usableShare = 0.70)
     max_plant_contacts: int = 0
     geofence_margin_m: float = 0.02
-    max_consecutive_link_errors: int = 1
+    position_margin_m: float = 0.5  # PLACEHOLDER: calibrate (drift of the rover's own position)
 
 
 class SafetyGuard:
@@ -112,15 +113,19 @@ class SafetyGuard:
         self.cfg = cfg
         self.safety = safety or SafetyConfig()
 
+    def _outside(self, x: float, y: float, m: float) -> bool:
+        f = self.cfg.field
+        return not (-m <= x <= f.length_x + m and -m <= y <= f.width_y + m)
+
     def check_command(self, cmd: RobotCommand) -> str | None:
-        if cmd.kind in ("MOVE_TO", "PROBE"):
-            m = self.safety.geofence_margin_m
-            f = self.cfg.field
-            if not (-m <= cmd.x_m <= f.length_x + m and -m <= cmd.y_m <= f.width_y + m):
-                return (
-                    f"geofence violation: target ({cmd.x_m:.2f}, {cmd.y_m:.2f}) "
-                    f"outside [0..{f.length_x}, 0..{f.width_y}]"
-                )
+        f = self.cfg.field
+        if cmd.kind in ("MOVE_TO", "PROBE") and self._outside(
+            cmd.x_m, cmd.y_m, self.safety.geofence_margin_m
+        ):
+            return (
+                f"geofence violation: target ({cmd.x_m:.2f}, {cmd.y_m:.2f}) "
+                f"outside [0..{f.length_x}, 0..{f.width_y}]"
+            )
         return None
 
     def check_telemetry(self, tel: Telemetry) -> str | None:
@@ -131,6 +136,9 @@ class SafetyGuard:
             or tel.obstacle_contacts < 0
         ):
             return "invalid rover telemetry"
+        # Where the rover is, not only where it was told to go.
+        if self._outside(tel.x_m, tel.y_m, self.safety.position_margin_m):
+            return f"geofence violation: rover at ({tel.x_m:.2f}, {tel.y_m:.2f}) is off the field"
         if tel.estop_active:
             return "E-STOP active on rover"
         if tel.obstacle_contacts > self.safety.max_plant_contacts:
@@ -189,6 +197,9 @@ class StreamTransport:
                 self._tx.flush()
                 line = self._rx.readline()
                 body = decode_frame(line)
+                # A late reply to a command already resent: read on, or every later one goes twice.
+                while type(body.get("seq")) is int and body["seq"] < cmd.seq:
+                    body = decode_frame(self._rx.readline())
                 if type(body.get("seq")) is not int or body["seq"] != cmd.seq:
                     raise TransportError(f"ack seq mismatch: want {cmd.seq}, got {body.get('seq')}")
                 t_raw = body["telemetry"]
@@ -269,6 +280,7 @@ class MockTransport:
         self._r_pos = r_pos
         self._follower = PurePursuit(cfg.rover)
         self._state = RoverState(cfg.field.headland / 2, float(self.layout.lane_y[0]), 0.0)
+        self._from = (self._state.x, self._state.y)  # the last waypoint, as run_survey steers
         self._t = 0.0
         self._soc = initial_soc
         self._estop = False
@@ -307,11 +319,12 @@ class MockTransport:
         if cmd.kind == "MOVE_TO":
             seg = drive_segment(
                 self._state,
-                (self._state.x, self._state.y),
+                self._from,
                 (cmd.x_m, cmd.y_m),
                 self._follower,
                 self.cfg.dt,
             )
+            self._from = (cmd.x_m, cmd.y_m)
             if seg:
                 step0 = len(self.poses)
                 new_poses = np.array([(s.x, s.y, s.theta) for s in seg], dtype=np.float64)
@@ -326,10 +339,6 @@ class MockTransport:
                             depth=c.depth,
                         )
                     )
-                prev_xy = np.array([self._state.x, self._state.y], dtype=np.float64)
-                dist = float(np.linalg.norm(new_poses[0, :2] - prev_xy))
-                if len(new_poses) > 1:
-                    dist += float(np.linalg.norm(np.diff(new_poses[:, :2], axis=0), axis=1).sum())
                 self._state = seg[-1]
                 for idx, s in enumerate(seg, start=1):
                     self.poses.append((s.x, s.y, s.theta))
@@ -345,18 +354,12 @@ class MockTransport:
             self.times.append(self._t)
             # Probe actuator + air-compressor + electronics (~35 W avg during cycle).
             self._soc -= (35.0 * self.cfg.probe.insertion_time_s / 3600.0) / self._battery_wh
-            rx = self._state.x
-            if self.cfg.rover.along_row_error_std > 0:
-                rx = float(
-                    np.clip(
-                        rx + self._r_pos.normal(0.0, self.cfg.rover.along_row_error_std),
-                        0.0,
-                        self.cfg.field.length_x,
-                    )
-                )
             reading = self.probe.read(
-                self.truth(self._t), rx, self._state.y, self._t, self._r_probe
+                self.truth(self._t), self._state.x, self._state.y, self._t, self._r_probe
             )
+            if self.cfg.rover.along_row_error_std > 0:  # logged where the rover thinks it is
+                err = float(self._r_pos.normal(0.0, self.cfg.rover.along_row_error_std))
+                reading = dataclasses.replace(reading, x=reading.x + err)
             return RobotAck(seq=cmd.seq, ok=True, telemetry=self._tel(), reading=reading)
         raise TransportError(f"unsupported command kind: {cmd.kind!r}")
 
@@ -486,38 +489,21 @@ class MissionExecutor:
             if plan is not None:
                 execute_waypoints(list(plan.waypoints))
             else:
-                pol = make_policy(policy, self.cfg, self.transport.r_pol)
-                spacing = self.cfg.survey.candidate_spacing
-                sites = tuple(layout.candidate_probe_sites(spacing))
-                site_xy = np.array([(s.x, s.y) for s in sites], dtype=np.float64).reshape(-1, 2)
-                here = ProbeSite(self.cfg.field.headland / 2, float(layout.lane_y[0]), 0)
-                for _ in range(n_budget):
-                    if not sites:
-                        break
-                    visited = np.zeros(len(sites), dtype=bool)
-                    for px, py in probed:
-                        d = np.hypot(site_xy[:, 0] - px, site_xy[:, 1] - py)
-                        if d.min() < spacing / 2:
-                            visited[int(d.argmin())] = True
-                    if visited.all():
-                        break
-                    ctx = Context(
-                        here,
-                        sites,
-                        site_xy,
-                        visited,
-                        tuple(readings),
-                        graph,
-                        n_budget,
-                        tel.t_s,
-                        deadline,
-                    )
-                    target = sites[pol.choose(ctx)]
-                    wps, _ = graph.shortest_path(here, target)
-                    leg = [*wps[:-1], Waypoint(wps[-1].x, wps[-1].y, probe=True)]
+                here, again = graph.start_site(), n_budget
+                if policy == FIXED_PLUS:  # the fixed route first, as run_survey drives it
+                    again = min(self.cfg.survey.recheck_probes, n_budget - 1)
+                    fixed = LanePlanner.plan_full_coverage(layout, self.cfg, n_budget - again)
+                    if not execute_waypoints(list(fixed.waypoints)):
+                        return
+                    end = fixed.waypoints[-1]
+                    lane = int(np.abs(layout.lane_y - end.y).argmin())
+                    here = ProbeSite(end.x, end.y, lane)
+                chooser = make_policy(policy, self.cfg, self.transport.r_pol)
+                for leg in adaptive_legs(
+                    chooser, self.cfg, layout, n_budget, again, readings, probed, here, deadline
+                ):
                     if not execute_waypoints(leg):
-                        break
-                    here = target
+                        return
 
         try:
             survey()
@@ -585,6 +571,7 @@ class MissionExecutor:
             corr_length=sim.soil_start.corr_length,
             anomalies=sim.soil_start.anomalies,
             truth_at=sim.truth,
+            aborted="" if outcome.status == "COMPLETED" else outcome.reason,
         )
         return RobotMissionReport(
             status=outcome.status,

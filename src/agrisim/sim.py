@@ -53,6 +53,7 @@ class RunResult:
     corr_length: float
     anomalies: tuple[Anomaly, ...]
     truth_at: "Truth"  # the truth at any mission time (scoring and display only)
+    aborted: str = ""  # why a rover mission stopped early; empty when it finished
 
     def maps(self) -> dict[str, FloatArray]:
         return {
@@ -120,7 +121,7 @@ def _beside(layout: FieldLayout, graph: LaneGraph, site: ProbeSite, offset: floa
     return site
 
 
-def _adaptive_legs(
+def adaptive_legs(
     policy: Policy,
     cfg: SimConfig,
     layout: FieldLayout,
@@ -213,7 +214,7 @@ def run_survey(
             end_site = ProbeSite(end.x, end.y, lane)
             legs = chain(
                 legs,
-                _adaptive_legs(
+                adaptive_legs(
                     chooser, cfg, layout, budget, again, readings, probed, end_site, deadline
                 ),
             )
@@ -223,7 +224,7 @@ def run_survey(
         else:
             chooser = make_policy(policy, cfg, rng_policy, model)
         start_site = graph.start_site()
-        legs = _adaptive_legs(
+        legs = adaptive_legs(
             chooser, cfg, layout, budget, budget, readings, probed, start_site, deadline
         )
 

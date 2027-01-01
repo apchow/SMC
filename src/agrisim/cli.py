@@ -285,7 +285,7 @@ def suite(
     import yaml
 
     from agrisim import suite as sb
-    from agrisim.io import new_dir
+    from agrisim.io import json_ready, new_dir
 
     if tier not in ("quick", "full"):
         raise typer.BadParameter("use quick or full", param_hint="--tier")
@@ -344,7 +344,7 @@ def suite(
         typer.echo(f"HARD FAIL: {exc}", err=True)
         raise typer.Exit(1) from None
     (out_dir / "report.json").write_text(
-        json.dumps(sb.json_ready(report), indent=1, allow_nan=False), encoding="utf8"
+        json.dumps(json_ready(report), indent=1, allow_nan=False), encoding="utf8"
     )
     text = sb.report_markdown(report)
     (out_dir / "report.md").write_text(text, encoding="utf-8")
@@ -587,7 +587,8 @@ def irrigate(
     if not all(p.is_file() for p in (cfg_path, est_path, var_path, met_path)):
         raise typer.BadParameter(f"{run_dir} is missing config/estimate/variance/metrics files")
     cfg = _load(cfg_path)
-    seed = int(json.loads(met_path.read_text(encoding="utf-8")).get("seed", 0))
+    metrics = json.loads(met_path.read_text(encoding="utf-8"))
+    seed = int(metrics.get("seed", 0))
     layout = FieldLayout.generate(cfg.field, world_rngs(seed)[0])
     grid = GridSpec.for_field(cfg.field, cfg.mapping.output_resolution)
     mean = np.load(est_path)
@@ -601,6 +602,7 @@ def irrigate(
         root_depth_m=root_depth_m,
         z_alpha=z_alpha,
         segments_per_row=segments,
+        valid_readings=metrics.get("run", {}).get("valid_probes"),
     )
     if language is not None and language not in INSPECTION_TEXT:
         raise typer.BadParameter("choose en, kn, mr, hi or te", param_hint="--language")
@@ -630,6 +632,8 @@ def irrigate(
         f"irrigation     {plan.zones_to_irrigate}/{len(plan.zones)} zones, "
         f"total {plan.total_litres:.1f} L (target {plan.target_vwc:.3f}, z={z_alpha:.1f})"
     )
+    if any(z.status == "NO_DATA" for z in plan.zones):
+        typer.echo("warning        too few valid readings for a plan: repeat the survey")
     truth_path = run_dir / "truth.npy"
     if truth_path.is_file():
         reg = evaluate_water_regret(
@@ -734,7 +738,7 @@ def debrief(
     except (FileNotFoundError, ValueError, RuntimeError) as exc:
         raise typer.BadParameter(str(exc)) from None
     out_path.write_text(res.markdown, encoding="utf-8")
-    typer.echo(f"verdict        {res.verdict} (backend={res.backend}, cached={res.cached})")
+    typer.echo(f"verdict        {res.verdict} (model={res.model}, cached={res.cached})")
     typer.echo(f"issues         {len(res.issues)}")
     typer.echo(f"wrote          {out_path}")
 

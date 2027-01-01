@@ -12,11 +12,12 @@ field:
   stem_keepout: 0.15        # PLACEHOLDER: calibrate
   plant_dropout_prob: 0.03  # PLACEHOLDER: calibrate
 
-rover:
-  width: 0.40               # PLACEHOLDER: calibrate
-  length: 0.50              # PLACEHOLDER: calibrate
+rover:                      # AgriRover V5 (hardware/rover-v5/)
+  visual_model: v5
+  width: 0.392              # 336 mm track + 56 mm tyre
+  length: 0.597
   max_speed: 0.5            # PLACEHOLDER: calibrate
-  max_yaw_rate: 1.0         # PLACEHOLDER: calibrate
+  max_yaw_rate: 0.8         # PLACEHOLDER: calibrate
   safety_margin: 0.05       # PLACEHOLDER: calibrate
 
 soil:
@@ -40,7 +41,7 @@ probe:
   bias: 0.01                # PLACEHOLDER: calibrate
   resolution: 0.001         # PLACEHOLDER: calibrate
   failure_prob: 0.01        # PLACEHOLDER: calibrate
-  insertion_time_s: 10.0    # PLACEHOLDER: calibrate
+  insertion_time_s: 20.1    # V5 dry probe stop (hardware/rover-v5/model); PLACEHOLDER: time it on soil
 
 survey:
   probe_spacing: 2.0        # PLACEHOLDER: calibrate

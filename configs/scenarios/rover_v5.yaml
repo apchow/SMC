@@ -1,0 +1,2 @@
+# The demo field already uses AgriRover V5. This name is kept for the field list and saved surveys.
+extends: ../demo.yaml

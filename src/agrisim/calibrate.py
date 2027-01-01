@@ -6,7 +6,7 @@ physical bounds, deduplicates records, and fits:
 - hard-soil insertion failure threshold from failed vs valid coordinates;
 - spatial variogram (range, partial sill, nugget) via OrdinaryKriging.
 
-Emits calibration.json and a calibrated scenario YAML replacing PLACEHOLDER tags with MEASURED.
+Emits calibration.json and a fitted scenario YAML for review before field use.
 """
 
 import csv
@@ -16,7 +16,7 @@ import os
 import warnings
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
 import yaml
@@ -24,6 +24,11 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pykrige.ok import OrdinaryKriging
 from scipy import stats
 from scipy.spatial.distance import cdist
+
+from agrisim.io import json_ready
+
+if TYPE_CHECKING:
+    from agrisim.config import SimConfig
 
 
 class FieldReading(BaseModel):
@@ -79,6 +84,7 @@ class HardSoilCalibration:
     overall_failure_rate: float
     estimated_threshold_vwc: float
     dry_failure_rate: float
+    wet_failure_rate: float  # failures above the threshold
 
 
 @dataclass(frozen=True)
@@ -122,7 +128,7 @@ def load_readings_csv(
     if not path.is_file():
         raise FileNotFoundError(f"readings CSV not found: {path}")
     dedup: dict[tuple[float, float, float, float, str], FieldReading] = {}
-    with path.open("r", encoding="utf-8", newline="") as fh:
+    with path.open("r", encoding="utf-8-sig", newline="") as fh:
         reader = csv.DictReader(fh)
         if not reader.fieldnames:
             raise ValueError(f"{path}: empty CSV (missing header)")
@@ -171,23 +177,38 @@ def load_lab_pairs_csv(path: Path) -> list[LabPair]:
     if not path.is_file():
         raise FileNotFoundError(f"lab CSV not found: {path}")
     out: list[LabPair] = []
-    with path.open("r", encoding="utf-8", newline="") as fh:
+    with path.open("r", encoding="utf-8-sig", newline="") as fh:
         reader = csv.DictReader(fh)
         if not reader.fieldnames:
             raise ValueError(f"{path}: empty CSV (missing header)")
-        required = {"probe_vwc", "lab_vwc"}
+        # Use net soil masses (exclude container) and dry bulk density. Water is
+        # approximated at 1 g/cm3. A direct paired reference is also accepted.
+        from_masses = "lab_vwc" not in reader.fieldnames
+        required = {"probe_vwc"}
+        if from_masses:
+            required.update(("wet_mass_g", "dry_mass_g", "bulk_density_g_cm3"))
         missing = required - set(reader.fieldnames)
         if missing:
             raise ValueError(f"{path}: missing required columns {sorted(missing)}")
         for line_no, row in enumerate(reader, start=2):
             try:
                 depth_raw = (row.get("depth_m") or "").strip()
+                if from_masses:
+                    wet, dry, rho = (
+                        float(row[col])
+                        for col in ("wet_mass_g", "dry_mass_g", "bulk_density_g_cm3")
+                    )
+                    if not (0 < dry <= wet and math.isfinite(wet) and 0 < rho <= 2.65):
+                        raise ValueError("invalid net wet/dry soil masses or dry bulk density")
+                    theta = ((wet - dry) / dry) * rho
+                else:
+                    theta = float(row["lab_vwc"])
                 out.append(
                     LabPair(
                         x_m=float(row.get("x_m") or 0.0),
                         y_m=float(row.get("y_m") or 0.0),
                         probe_vwc=float(row["probe_vwc"]),
-                        lab_vwc=float(row["lab_vwc"]),
+                        lab_vwc=theta,
                         depth_m=float(depth_raw) if depth_raw else 0.10,
                     )
                 )
@@ -250,12 +271,14 @@ def fit_hard_soil_threshold(readings: list[FieldReading]) -> HardSoilCalibration
     dry_valid = int((v_z <= threshold).sum())
     dry_fail = int((est_at_fail <= threshold).sum())
     dry_rate = dry_fail / max(dry_valid + dry_fail, 1)
+    wet_rate = (len(failed) - dry_fail) / max(len(readings) - dry_valid - dry_fail, 1)
     return HardSoilCalibration(
         n_valid=len(valid),
         n_failed=len(failed),
         overall_failure_rate=round(len(failed) / len(readings), 4),
         estimated_threshold_vwc=round(threshold, 4),
         dry_failure_rate=round(float(np.clip(dry_rate, 0.0, 1.0)), 4),
+        wet_failure_rate=round(float(np.clip(wet_rate, 0.0, 1.0)), 4),
     )
 
 
@@ -278,7 +301,13 @@ def fit_spatial_variogram(
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore")
                 ok = OrdinaryKriging(
-                    xy[:, 0], xy[:, 1], z, variogram_model=variogram_model, pseudo_inv=True
+                    xy[:, 0],
+                    xy[:, 1],
+                    z,
+                    variogram_model=variogram_model,
+                    pseudo_inv=True,
+                    nlags=20,
+                    weight=True,  # the 6-bin unweighted default overshoots the range
                 )
             params = np.asarray(ok.variogram_model_parameters, dtype=np.float64)
             if len(params) >= 3 and np.isfinite(params).all():
@@ -310,7 +339,10 @@ def calibrate_field(
     with readings_csv.open("r", encoding="utf-8", newline="") as fh:
         raw_count = max(sum(1 for _ in fh) - 1, 0)
     readings = load_readings_csv(readings_csv)
-    probe_cal = fit_probe_calibration(load_lab_pairs_csv(lab_csv)) if lab_csv is not None else None
+    pairs = load_lab_pairs_csv(lab_csv) if lab_csv else []
+    if len({r.depth_m for r in readings} | {p.depth_m for p in pairs}) > 1:
+        raise ValueError("calibrate one sampling depth at a time, including lab pairs")
+    probe_cal = fit_probe_calibration(pairs) if lab_csv is not None else None
     hard_cal = fit_hard_soil_threshold(readings)
     vario = fit_spatial_variogram(readings, variogram_model=variogram_model)
     return CalibrationReport(
@@ -322,20 +354,10 @@ def calibrate_field(
     )
 
 
-def _clean_json(obj: Any) -> Any:
-    if isinstance(obj, float):
-        return obj if math.isfinite(obj) else None
-    if isinstance(obj, dict):
-        return {k: _clean_json(v) for k, v in obj.items()}
-    if isinstance(obj, list):
-        return [_clean_json(v) for v in obj]
-    return obj
-
-
 def write_calibration_json(report: CalibrationReport, path: Path) -> Path:
     """Atomically write strict calibration.json."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    payload = json.dumps(_clean_json(asdict(report)), indent=2, allow_nan=False) + "\n"
+    payload = json.dumps(json_ready(asdict(report)), indent=2, allow_nan=False) + "\n"
     tmp = path.with_suffix(".json.tmp")
     tmp.write_text(payload, encoding="utf-8")
     os.replace(tmp, path)
@@ -346,17 +368,22 @@ def write_calibrated_scenario_yaml(
     report: CalibrationReport,
     out_yaml: Path,
     extends: str = "../demo.yaml",
+    *,
+    base: "SimConfig | None" = None,
 ) -> Path:
-    """Write a calibrated scenario YAML overriding placeholders with MEASURED field fits."""
+    """Embed a validated profile or emit a relative override for use in configs/scenarios."""
     out_yaml.parent.mkdir(parents=True, exist_ok=True)
     v = report.variogram
     lo_clip = round(max(0.02, v.vwc_min - 0.05), 3)
     hi_clip = round(min(0.65, max(v.vwc_max + 0.05, lo_clip + 0.10)), 3)
-    r_m = v.range_m if v.range_m is not None else 8.0
+    # PyKrige's range is where correlation has died out; soil.py wants the e-folding length.
+    per_range = 4 / 7 if v.model == "gaussian" else 1 / 3
+    r_m = v.range_m * per_range if v.range_m is not None else 8.0
     soil: dict[str, Any] = {
         "mean_vwc": v.mean_vwc,
         "std_vwc": max(v.std_vwc, 0.005),
         "corr_length_range": [round(max(0.5, 0.8 * r_m), 2), round(max(1.0, 1.2 * r_m), 2)],
+        "covariance": "gaussian" if v.model == "gaussian" else "exponential",
         "vwc_clip": [lo_clip, hi_clip],
     }
     probe: dict[str, Any] = {}
@@ -364,7 +391,7 @@ def write_calibrated_scenario_yaml(
         probe["bias"] = report.probe.bias_vwc
         probe["noise_std"] = max(report.probe.noise_std_vwc, 0.001)
     if report.hard_soil is not None:
-        probe["failure_prob"] = min(report.hard_soil.overall_failure_rate, 0.2)
+        probe["failure_prob"] = min(report.hard_soil.wet_failure_rate, 0.2)  # dry ones are below
         probe["hard_soil"] = {
             "hard_below": report.hard_soil.estimated_threshold_vwc,
             "width": 0.04,
@@ -377,8 +404,19 @@ def write_calibrated_scenario_yaml(
     doc: dict[str, Any] = {"extends": extends, "soil": soil}
     if probe:
         doc["probe"] = probe
+    if base is not None:
+        from agrisim.config import SimConfig
+
+        if base.field.geometry_path or base.soil.initial_grid_path or base.mapping.covariates_path:
+            raise ValueError("use a base profile without external raster or geometry files")
+        doc = base.model_dump(mode="json", exclude_none=True)
+        doc["soil"].update(soil)
+        doc["probe"].update(probe)
+        SimConfig.model_validate(doc)
     header = (
-        f"# MEASURED calibration generated by `agrisim calibrate` "
+        "# FIT: verify input provenance before marking any parameter MEASURED.\n"
+        "# Base geometry, weather and uncalibrated parameters remain assumptions.\n"
+        f"# Calibration generated by `agrisim calibrate` "
         f"(valid={v.n_valid}, failed={v.n_failed}"
         + (f", lab_pairs={report.probe.n_pairs}" if report.probe else "")
         + ").\n"

@@ -36,7 +36,7 @@ Whenever `src/agrisim/`, `configs/`, or `huggingface_space/` changes, also run `
 
 **Files to create / modify:**
 - `src/agrisim/config.py`: Allow `extends:` to accept `str | list[str]` (deep-merged left-to-right, preserving `_allowed_root`, loop detection, and `MAX_EXTENDS_DEPTH = 8`).
-- `configs/soils/*.yaml`: Copy & validate the 5 profiles from `docs/india_farm2sim_rd/templates/soils/` (`red_sandy_loam_alfisol.yaml`, `black_cotton_vertisol.yaml`, `alluvial_silt_loam_inceptisol.yaml`, `red_lateritic_ultisol.yaml`, `arid_sandy_loam_aridisol.yaml`).
+- `configs/soils/*.yaml`: The 5 profiles (`red_sandy_loam_alfisol.yaml`, `black_cotton_vertisol.yaml`, `alluvial_silt_loam_inceptisol.yaml`, `red_lateritic_ultisol.yaml`, `arid_sandy_loam_aridisol.yaml`).
 - `configs/crops/*.yaml`: Create all 10 crop profiles from File `02` §2.1 & §3.2 (explicitly setting `PolyRover` / `AgriRover-Straddle` rover blocks on `capsicum_polyhouse.yaml` and `onion_bbf_straddle.yaml`, and marking V3-FAIL crops clearly in header comments).
 - `configs/scenarios/`: Add composed India scenarios (`india_kolar_tomato_v3.yaml`, `india_nashik_grapes_v3.yaml`, `india_solapur_pomegranate_v3.yaml`, `india_jalgaon_banana_v3.yaml`, `india_maharashtra_sugarcane_early_v3.yaml`).
 - `scripts/calibrate_ecoirrigate.py`: Downloads/ingests **EcoIrrigate** (`https://doi.org/10.17632/8x4v7yy3ds.1`, CC-BY 4.0, Kolkata) into gitignored `data/ecoirrigate/`, runs `agrisim.calibrate.fit_probe_calibration()`, reports Indian capacitive probe bias/noise/drift + 15-min drying residuals, and writes a Markdown report under `runs/`.

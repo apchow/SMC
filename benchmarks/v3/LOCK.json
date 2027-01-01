@@ -1,0 +1,18 @@
+{
+  "suite.yaml": "1cc6d075eadcd53881312c251e5b413a40a2205cb0c5878aaa611212c9e49203",
+  "worlds/censored_hard_soil.yaml": "d3d41301fd714de66c842a2c289db74507d32508be17636c647b1ecd51600dda",
+  "worlds/cookfarm_fit.yaml": "eeb952d4c3f0754a17d75df107d172d082a93bdde99954575fbab0c8c98fa0da",
+  "worlds/demo.yaml": "f688833b989fe8da21a406afaa1dfd4705a362fc8b520b2cb3a8b332e750d363",
+  "worlds/drip_irrigation.yaml": "3aa1d452f8d79184c99c36d1d21bf13227f99eff64066727b23eb3e124d0aa93",
+  "worlds/hot_afternoon.yaml": "72ef631dbe9e9423d180c7da809880e4ac218c7344694f420a22040136298631",
+  "worlds/india_jalgaon_banana_v3.yaml": "7f752a209ee061199d5448974e2b9f597f0c50d6368b3c0f859c8e1fa96f488c",
+  "worlds/india_kolar_tomato_v3.yaml": "a0c093e5534786531dfab9e687c5f47537d863e9992a0f2aced087095006ab99",
+  "worlds/india_maharashtra_sugarcane_early_v3.yaml": "22dea02ed51156abc7b8f15654c8c631dc30cdd90d969edf6129ce31f5c34039",
+  "worlds/india_nashik_grapes_v3.yaml": "5ebed64016af97db277f7b04fba7c30a077be9bedf93b208bf1b295ae10ecd15",
+  "worlds/india_solapur_pomegranate_v3.yaml": "10c81eb513b102bcf70b981c4a68ece606aeb6d2b4aace166196a758f042de08",
+  "worlds/monsoon_shower.yaml": "3b7685ff2e65c9ffe307681414fff47d8c9ce8ea470d44969b7434dee00ec447",
+  "worlds/rain_shower.yaml": "363a0e836c23b07d839f19b5de8163baf8f51c81895ee64a08da113e0d0dfe33",
+  "worlds/rover_v2.yaml": "48cde3b38298ef559b2fdb2aa4c9ca51ef7872ede1c8d83c5d3bbc8e5cbb444b",
+  "worlds/rover_v3.yaml": "eb757fd352f2db20f447b8f8671e01c976d59c4cd6662b6d2512bfc600646d5c",
+  "worlds/rover_v5.yaml": "04aeffaccfc7ab2badfd545a543d2a15b1d091f6d62f61132b669f3f7fab106d"
+}

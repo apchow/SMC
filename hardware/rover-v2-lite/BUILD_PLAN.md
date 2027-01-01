@@ -62,22 +62,9 @@ All under `hardware/rover-v2-lite/` unless the path starts elsewhere.
 
 ---
 
-### Task 1 [hands]: Decisions and workspace
+### Task 1 [hands]: Decisions
 
 - [ ] **Ask the team:** may we use the GPL-3.0 hoverboard firmware on its own chip, outside our repo? It must be built with a compiler, also outside the repo. **A "no" stops Task 6**; use new wheels and controllers instead (adds about ₹9,400).
-- [ ] **Make a working copy.** `02-APPS/smc` is an old copy without the v2 design, so work in a fresh clone:
-
-```powershell
-gh repo clone apchow/SMC C:\Users\Lenovo\Desktop\SMC
-```
-```powershell
-git -C C:\Users\Lenovo\Desktop\SMC switch -c rover-v2-lite
-```
-```powershell
-Copy-Item -Recurse C:\Users\Lenovo\Desktop\folderAp\02-APPS\smc\hardware\rover-v2-lite C:\Users\Lenovo\Desktop\SMC\hardware\
-```
-
-- [ ] **Check:** `git -C C:\Users\Lenovo\Desktop\SMC status --short` lists only `hardware/rover-v2-lite/`.
 
 ### Task 2 [hands]: Gate G0, the bucket test (free)
 

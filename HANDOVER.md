@@ -1,13 +1,24 @@
 # Handover: agrisim (Layer A)
 
+**31 Dec 2026.** [V5 engineering review](docs/ROVER_DURABILITY.md) records the branch comparison, replay, numerical studies, control faults, field risks and test sequence. [The landscape review](docs/ROVER_LANDSCAPE.md) compares existing equipment and simulation tools. The 15th preset is Rover v5. Keep V3 assumptions and V5 hardware decisions separate. Hardware purchase and field release are pending.
+
 You are taking over a finished first version of the soil-moisture survey simulator and the rover hardware design. This page tells you how to set it up, how to test it end to end, what results to expect, and what is still open. Read [README.md](README.md) first for what the project does, [docs/india_farm2sim_rd/00_MASTER_RD_BLUEPRINT.md](docs/india_farm2sim_rd/00_MASTER_RD_BLUEPRINT.md) for the complete India real-data + `farm2sim` image-to-YAML/Python + M13–M20 build dossier, or watch the two narrated videos: the [explainer](docs/media/agrisim-explainer.mp4) and the [live demo](docs/media/agrisim-demo.mp4). The quickest way to see what the project does is the 3D replay: `uv run agrisim run --config configs/demo.yaml --seed 7 --view`.
 
-State (22 Dec 2026 audit update; earlier handover 18 Oct / 14 Oct):
+## Submission recheck · 31 December 2026
+
+Run both suites with the [operator commands](docs/IDT_OPERATIONS.md). The [v2 protocol](benchmarks/v2/README.md) now covers all current web presets. Local verification passed 436 Python tests, both full benchmark runs and exact non-timing replay on 3,072 quick rows. V1 passed its prior public reference. The first complete v2 run established its reference. Of 288 generated v2 planned missions, 57 passed all targets on time. Use the Kolar example to explain Partial and the V5 preset with seed 37 and 60 planned stops to demonstrate Success. Both are simulations.
+
+## Earlier IDT update · 31 December 2026
+
+Start with the [current review](docs/IDT_REVIEW.md), [live demonstration](docs/IDT_DEMO.md), and [operator guide](docs/IDT_OPERATIONS.md). The local implementation adds five India scenarios, a guided walk, experimental world loading, external drift kriging, two soil layers, local archive and recovery, and an [India development pilot](benchmarks/v2/README.md#earlier-india-development-pilot). The new fields are absent from the previous public deployment. See the [performance audit](docs/PERFORMANCE_AUDIT.md) for the three optimisation rounds and repeatable measurement commands. The working tree passed its tests, 29 config checks and the 1,920-run v1 regression. The Kolar seed-7 demonstration is Partial. The next evidence needed is a measured plot with paired cores, emitter flow and wet/dry force records.
+
+### Historical baseline of 22 December 2026
+
 - ExecPlan milestones M0 to M12 (including M10 photoreal 3D rendering overhaul and botanical plants, M11 weather/rechecks, M12 agribench) are done, plus the Hugging Face Space app (`huggingface_space/`), the production-intent `hardware/rover-v3/` design (`45/45` automated checks passed, `bom.csv`, `S0_BENCH_PROTOCOL.md`), and Production Plan software Phases 1 (`calibrate.py`), 2 (`robot.py`), 3 (`advisor.py`), 6 (`irrigation.py`), and 7 (`doctor.py`). **207 tests** pass.
 - Our agribench entry `planned_survey` scores 75.2 on the latest fresh fields (73.9, 75.8 and 78.5 on earlier ones; 0 = random, 100 = clairvoyant oracle). It has the highest overall score of any real strategy and finds dry zones better than every baseline on 7 of 8 tasks (all 8 in the previous run). On map error it only ties the best simple design, so the benchmark still says "below state of the art". Every `agrisim suite` run writes `brief.md`, the next task for whoever improves the entry ([benchmarks/README.md](benchmarks/README.md)).
 - CI is green: tests on Windows and Ubuntu, a hardware job that rebuilds and audits the rover figures, and the agribench quick tier.
 - Every decision, surprise and result is in [EXECPLAN.md](EXECPLAN.md).
-- Nothing is half-finished in the code. Open items are in section 3.
+- The open items below describe that earlier release. See the IDT review for the current acceptance record.
 
 ## 0. If you are a coding agent (Claude Code or similar), start here
 
@@ -68,8 +79,8 @@ Work through these in order and tick each one. "Expected" values came from the t
 |---|---|---|
 | A1 | `uv run ruff check .` | `All checks passed!` |
 | A2 | `uv run ruff format --check .` | all files already formatted |
-| A3 | `uv run mypy` | `Success: no issues found in 32 source files` |
-| A4 | `uv run pytest -q` | `207 passed` (about 85 to 120 s) |
+| A3 | `uv run mypy` | `Success: no issues found` |
+| A4 | `uv run pytest -q` | all tests pass |
 | A5 | `.\scripts\check_licenses.ps1` | exit code 0, with no GPL, AGPL or LGPL package listed |
 
 ### B. One survey
@@ -80,9 +91,9 @@ Work through these in order and tick each one. "Expected" values came from the t
 | B2 | Open the new `runs\<time>_seed7\` folder | `config.yaml`, `metrics.json`, `truth.npy`, `estimate.npy`, `variance.npy`, `probes.csv`, `path.csv`, `maps.png` |
 | B3 | Run B1 again, then `fc.exe runs\<first>\metrics.json runs\<second>\metrics.json` | `FC: no differences encountered` (determinism) |
 | B4 | `uv run agrisim run --config configs/demo.yaml --seed 7 --rerun` | The Rerun viewer opens. Left: "The field from above" (robot in red, plants in green, readings as dots) and "Average map error over time". Right: a "How to read this" panel and the four maps with plain names. Press play or drag the time bar: the survey replays at 30x and the maps update after each reading. The folder gains `recording.rrd`. |
-| B4b | `uv run agrisim run --config configs/demo.yaml --seed 7 --view` | Prints the same numbers as B1, then `3D viewer: http://127.0.0.1:<port>/` and opens it in your browser. The robot (AgriRover v3: slotted-yoke rocker beams, split solar canopies, side-sliding cleaning cartridge, 100 mm probe tower in the open bay) drives between tomato rows, stops, pushes the probe in; marks appear and the map fills in. The "Right now" panel ends at "Survey complete", `60 of 60 (1 failed)`, `466 m`, plants touched `0`, map off by `±3.0 % points`. Ctrl+C in the terminal stops it. The folder gains `scene.json` (about 1.2 MB gzipped). |
+| B4b | `uv run agrisim run --config configs/demo.yaml --seed 7 --view` | Prints the same numbers as B1, then `3D viewer: http://127.0.0.1:<port>/` and opens it in your browser. The robot (AgriRover V5: closed white body, two-stage probe lift folded inside) drives between tomato rows, stops, pushes the probe in; marks appear and the map fills in. The "Right now" panel ends at "Survey complete", `60 of 60 (1 failed)`, `466 m`, plants touched `0`, map off by `±3.0 % points`. Ctrl+C in the terminal stops it. The folder gains `scene.json` (about 1.2 MB gzipped). |
 | B4c | `uv run agrisim view runs\<the B4b folder>` | The same replay opens again without re-running. On a folder without `scene.json` it says to use `--view` (exit code 2). |
-| B4d | `uv run agrisim run --config configs/scenarios/rain_shower.yaml --seed 7 --policy fixed_plus_recheck --view` | RMSE `0.0303`, `59 valid / 60 used`, path `641.0 m / 2054 s`, plant contacts `0`. In the replay, from 10:00 to 20:00 of mission time it rains: streaks fall, the light dims, the soil turns darker and wetter, and the panel says "Raining 20 mm an hour". After the route, the robot goes back to a few spots; the panel says "checking again" and why. |
+| B4d | `uv run agrisim run --config configs/scenarios/rain_shower.yaml --seed 7 --policy fixed_plus_recheck --view` | RMSE `0.0298`, `59 valid / 60 used`, path `641.0 m / 2673 s`, plant contacts `0`. In the replay, from 10:00 to 20:00 of mission time it rains: streaks fall, the light dims, the soil turns darker and wetter, and the panel says "Raining 20 mm an hour". After the route, the robot goes back to a few spots; the panel says "checking again" and why. |
 | B5 | `uv run agrisim run --config configs/demo.yaml --seed 7 --policy greedy_variance --budget 30` | plant contacts `0`; the rover drives in reverse inside lanes rather than turning around |
 | B6 | `uv run agrisim run --config configs/demo.yaml --seed 7 --policy ppo --model models/ppo_v1/model.zip --budget 30` | RMSE `0.0348`, `29 valid / 30 used`, path `783.6 m`, plant contacts `0` |
 

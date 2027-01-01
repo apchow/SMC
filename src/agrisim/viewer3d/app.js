@@ -32,7 +32,7 @@ async function stage(name, work) {
   li.className = "done";
   return out;
 }
-// Graphics: ?quality=low|medium|high|auto, else the viewer's last choice, else auto.
+// Graphics: ?quality=low|medium|high|photoreal|auto, else the viewer's last choice, else ?prefer=, else auto.
 const saved = (() => {
   try {
     return localStorage.getItem("agrisim.quality");
@@ -40,8 +40,8 @@ const saved = (() => {
     return null;
   }
 })();
-let qualityChoice = query.get("quality") ?? saved ?? "auto";
-const startQuality = qualityChoice === "auto" ? "medium" : qualityChoice;
+let qualityChoice = query.get("quality") ?? saved ?? query.get("prefer") ?? "auto";
+const startQuality = { auto: "medium", photoreal: "high" }[qualityChoice] ?? qualityChoice;
 const low = startQuality === "low";
 
 let D;
@@ -74,7 +74,7 @@ $("objects").addEventListener("beforetoggle", () => {
 
 async function buildScene() {
   const view = await stage("sky", () => createView(D, startQuality));
-  const { wind, tracks, field, scatter, layers, rain, particles } = await stage("field", () => {
+  const { wind, tracks, field, plants, scatter, layers, rain, particles } = await stage("field", () => {
     const wind = createWind(D);
     const tracks = createTracks(D, { low });
     const field = buildField(view, D, tracks, { low });
@@ -85,10 +85,12 @@ async function buildScene() {
     const layers = createLayers(D, field);
     const rain = createRain(view, D, field, wind, { low });
     const particles = createParticles(view, D, wind, { low });
-    return { wind, tracks, field, scatter, layers, rain, particles };
+    return { wind, tracks, field, plants, scatter, layers, rain, particles };
   });
-  const { rover, marks } = await stage("rover", () => ({
-    rover: buildRover(view),
+  const { rover, marks } = await stage("rover", async () => ({
+    rover: D.S.rover?.visual_model === "v5"
+      ? await (await import("./js/rover-v5.js")).buildV5(view)
+      : buildRover(view),
     marks: buildMarkers(view, D, wind),
   }));
   marks.colour(moistureColour);
@@ -96,7 +98,7 @@ async function buildScene() {
   $("showRover").onchange = (e) => (rover.root.visible = e.target.checked);
   $("showMarks").onchange = (e) => (marks.visible = e.target.checked);
   $("showPath").onchange = (e) => (marks.trail.visible = e.target.checked);
-  return { view, wind, tracks, field, scatter, layers, rain, particles, rover, marks, cam };
+  return { view, D, wind, tracks, field, plants, scatter, layers, rain, particles, rover, marks, cam };
 }
 
 // When WebGL or a rendering asset is unavailable the same data and playback drive a 2D map.
@@ -145,22 +147,83 @@ const qualityPicker = $("quality");
 qualityPicker.value = qualityChoice;
 qualityPicker.onchange = () => {
   qualityChoice = qualityPicker.value;
+  rememberQuality();
+  autoQuality.checks = 0;
+  if (qualityChoice !== "auto") applyQuality(qualityChoice);
+  else dropPhotoreal();
+};
+
+// Photoreal lives in js/photoreal/ and is fetched only when chosen. The last preset stays on screen
+// until it is ready and comes back, with the reason, if it fails. Playback is never touched.
+let photo = null;
+let photoLoad = null;
+let lastPreset = "high";
+function dropPhotoreal() {
+  photoLoad?.abort();
+  photoLoad = null;
+  photo?.dispose();
+  photo = null;
+  if (view?.quality === QUALITY.photoreal) view.setQuality(lastPreset);
+  $("qualityNote").hidden = true;
+}
+function applyQuality(name) {
+  if (!view) return;
+  if (name === "photoreal") {
+    startPhotoreal();
+    return;
+  }
+  dropPhotoreal();
+  view.setQuality(name);
+}
+async function startPhotoreal({ quietly = false } = {}) {
+  if (photo || photoLoad) return;
+  $("qualityNote").hidden = true;
+  lastPreset = Object.keys(QUALITY).find((n) => QUALITY[n] === view.quality);
+  const load = (photoLoad = new AbortController());
+  if (!quietly) hud.toast("rain", "Loading Photoreal. The replay carries on meanwhile.");
+  try {
+    const { enablePhotoreal } = await import("./js/photoreal/index.js");
+    const ready = await enablePhotoreal({ ...world, signal: load.signal, wake });
+    if (load.signal.aborted) ready.dispose();
+    else photo = ready;
+    wake();
+  } catch (err) {
+    if (!load.signal.aborted) photorealFailed(err);
+  } finally {
+    if (photoLoad === load) photoLoad = null;
+  }
+}
+function photorealFailed(err) {
+  console.warn("Photoreal unavailable", err);
+  dropPhotoreal();
+  qualityChoice = lastPreset;
+  qualityPicker.value = lastPreset;
+  rememberQuality(); // or every reload would try again, even if Photoreal is what reset the graphics card
+  const text = `Photoreal stopped: ${err.message}. Showing ${QUALITY[lastPreset].label} instead.`;
+  $("qualityNote").textContent = text;
+  $("qualityNote").hidden = false;
+  hud.toast("bad", text);
+  wake();
+}
+view?.renderer.domElement.addEventListener("webglcontextlost", () => {
+  if (photo || photoLoad) photorealFailed(new Error("the graphics card was reset"));
+});
+view?.renderer.domElement.addEventListener("webglcontextrestored", () => wake());
+function rememberQuality() {
   try {
     localStorage.setItem("agrisim.quality", qualityChoice);
   } catch {
     // private window or blocked storage: the choice just is not remembered
   }
-  autoQuality.checks = 0;
-  if (qualityChoice !== "auto") view?.setQuality(qualityChoice);
-};
+}
 function tuneQuality(ms) {
-  if (qualityChoice !== "auto" || autoQuality.checks >= 3) return;
+  if (photo || photoLoad || qualityChoice !== "auto" || autoQuality.checks >= 3) return;
   autoQuality.frames++;
   if (autoQuality.frames <= 30) return; // skip start-up frames (shader compiles)
   autoQuality.sum += ms;
   if (autoQuality.frames < 150) return;
   const avg = autoQuality.sum / (autoQuality.frames - 30);
-  const names = Object.keys(QUALITY);
+  const names = Object.keys(QUALITY).filter((n) => n !== "photoreal"); // only ever chosen by hand
   const now = names.indexOf(Object.keys(QUALITY).find((n) => QUALITY[n] === view.quality));
   const next = avg > 33 ? now - 1 : avg < 14 ? now + 1 : now;
   if (next !== now && next >= 0 && next < names.length) view.setQuality(names[next]);
@@ -197,7 +260,8 @@ let firstFrame = true;
 let renderUntil = 0;
 let wasHidden = document.hidden;
 let prevT = -1;
-const wake = () => { renderUntil = performance.now() + 800; };
+let changes = 0; // anything that may alter a paused picture
+const wake = () => { changes++; renderUntil = performance.now() + 800; };
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) {
     wasHidden = true;
@@ -211,6 +275,7 @@ for (const type of ["pointerdown", "wheel", "keydown", "change", "resize", "clic
 THREE.DefaultLoadingManager.onLoad = wake;
 new ResizeObserver(wake).observe($("viewport"));
 let lastTime = -1;
+let drawnChanges = -1;
 
 function frame(now) {
   const rawMs = Math.max(0, now - lastNow);
@@ -223,7 +288,7 @@ function frame(now) {
   }
   const scrubbed = play.consumeScrub();
   if (play.playing || scrubbed || play.t !== lastTime) wake();
-  const mustRender = firstFrame || play.playing || scrubbed || play.t !== lastTime || now <= renderUntil;
+  const mustRender = firstFrame || play.playing || scrubbed || play.t !== lastTime || now <= renderUntil || photo?.busy;
   if (document.hidden || !mustRender) {
     requestAnimationFrame(frame);
     return;
@@ -231,6 +296,7 @@ function frame(now) {
   if (world && play.playing && rawMs < 500) tuneQuality(rawMs);
   play.step(dt);
   const t = play.t;
+  const moved = play.playing || scrubbed || t !== lastTime;
   const largeJump = prevT >= 0 && Math.abs(t - prevT) > 2.0;
   lastTime = t;
   prevT = t;
@@ -258,6 +324,7 @@ function frame(now) {
       vwc: localVwc,
       rainWet: rainState.wetness,
       cartridgeOpen: state?.cartridgeOpen ?? 0,
+      tyres: photo?.tyres(t, here, localVwc, scrubbed || largeJump),
     });
     particles.update({
       t,
@@ -273,11 +340,20 @@ function frame(now) {
     scatter.update(envTime);
     marks.update({ t, envTime, envDt, playing: play.playing, scrubbed, state, k, markScale: THREE.MathUtils.clamp(camDist / 7, 1, 3.5) });
     marks.setTrailIndex(here.index);
-    if (layers.paint(k, now)) wake();
-    if (cam.update(now, rover.root.position, dt, play.playing)) wake();
+    const fading = layers.paint(k, now);
+    const flying = cam.update(now, rover.root.position, dt, play.playing);
+    if (fading || flying) wake();
     hud.tags(rover.root.position);
     view.aimShadows(cam.controls.target, camDist);
-    view.render();
+    if (photo) {
+      try {
+        photo.frame({ here, rain: rainState, vwc: localVwc, calm: !(moved || fading || flying), changed: changes !== drawnChanges, playing: play.playing, ms: rawMs });
+      } catch (err) {
+        photorealFailed(err);
+        view.render();
+      }
+    } else view.render();
+    drawnChanges = changes;
   }
   if (firstFrame) {
     firstFrame = false;
@@ -295,6 +371,15 @@ if (world) {
   rover.pose(initHere, 0, D.ground, { vwc: D.moistureAt(initHere.x, initHere.y, play.t), rainWet: initRain.wetness });
   cam.jumpTo(rover.root.position);
   setLayer(4);
+  if (qualityChoice === "photoreal") {
+    // Starting in Photoreal: get it ready behind the loading screen instead of drawing High first,
+    // which would slow the preparation down. After 90 s the replay starts anyway and it joins later.
+    const step = document.querySelector('#loadSteps [data-step="first"]');
+    step.className = "now";
+    step.textContent = "Preparing Photoreal";
+    await Promise.race([startPhotoreal({ quietly: true }), new Promise((ok) => setTimeout(ok, 90000))]);
+    lastNow = performance.now();
+  }
 }
 document.querySelector('#loadSteps [data-step="first"]').className = "now";
 // Hooks for scripted demos, look-dev captures and tests.
@@ -329,8 +414,20 @@ window.viewer = {
   T_END: D.T_END,
   stops: D.stops,
   scene: view?.scene,
+  renderer: view?.renderer,
+  get composer() {
+    return view?.composer;
+  },
+  draw: () => view?.render(),
+  photorealHold: (n) => photo?.hold(n),
   camera: view?.camera,
   controls: cam?.controls,
-  setQuality(name) { wake(); view?.setQuality(name); },
+  setQuality(name) { wake(); applyQuality(name); },
+  get quality() {
+    return view?.quality.label;
+  },
+  get photoreal() {
+    return photo ? { profile: photo.profile, ...photo.stats } : null;
+  },
 };
 requestAnimationFrame(frame);

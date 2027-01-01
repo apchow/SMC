@@ -83,7 +83,7 @@ This is the team's long-term aim: agrisim as a "wind tunnel" for farm robots ([E
 - **Robots as plug-ins:** a small interface, so another team can test its own robot or sensor without editing agrisim.
 - **Several robots:** auction-based task allocation (Roberts-Elliott et al. 2025) and team orienteering on row graphs (RAPID).
 - **Phase 2:** a Gazebo Jetty and ROS 2 world (in WSL2) that calls this package for soil truth, so the physics bench and the decision bench share one soil.
-- **3D replay, M10:** completed (`docs/RENDERING_RD.md`, `docs/RENDERING_MASTER_PLAN.md`; photoreal terrain, botanical tomato plants, pause/speed-coupled wind & particles, and Rover V3 model).
+- **3D replay, M10:** completed (photoreal terrain, botanical tomato plants, pause/speed-coupled wind & particles, and Rover V3 model).
 
 ## 8. Hardware and product
 

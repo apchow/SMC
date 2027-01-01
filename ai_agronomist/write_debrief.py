@@ -11,33 +11,19 @@ the end of the report instead of being hidden.
 import argparse
 import csv
 import json
-import re
 import sys
 from pathlib import Path
 from typing import Any
 
 from openai import OpenAI
 
+from agrisim.advisor import validate_narrative as validate_report
 from agrisim.verdict import Facts, load_rules
 
 DEFAULT_URL = "http://localhost:11434/v1"
 DEFAULT_MODEL = "qwen3.5:4b"  # ai_agronomist/setup_models.bat pulls it
 # The verdict limits: configs/verdict_rules.yaml, judged by agrisim.verdict (not by the model).
 RULES = load_rules(Path(__file__).resolve().parents[1] / "configs" / "verdict_rules.yaml").rules
-
-DURATION_TOLERANCE_MIN = 1.0
-
-# Prose that contradicts zero plant contacts (guarded against negated/zero phrasing).
-CONTACT_CONTRADICTIONS = (
-    r"(?:not|never|didn'?t|did not|failed to)\s+"
-    r"(?:achiev\w*|maintain\w*|keep\w*|reach\w*|record\w*)[^.\n]{0,40}plant\s+contacts?",
-    r"(?<!\bzero )(?<!\b0 )(?<!\bno )plant\s+contacts?\s*(?!\(\s*0\b)[^.\n]{0,40}"
-    r"(?:occurred|happened|were recorded|were made|detected)",
-    r"(?<!never )(?<!not )(?<!didn't )(?<!did not )"
-    r"(?:touched|hit|damaged|collided with|contacted)\s+(?:a|the|some|any)?\s*plants?\b",
-)
-VERDICT_LINE = r"\bmission status\b[^.\n]{0,60}"
-DURATION = re.compile(r"(\d+(?:\.\d+)?)\s*(?:minutes|minute|min)\b", re.IGNORECASE)
 
 
 def facts_block(facts: Facts) -> str:
@@ -113,42 +99,6 @@ Cover, in this order:
 Tone: professional, actionable, and honest about uncertainty. Never state a number that is not
 in the verified telemetry above.
 """
-
-
-def validate_report(text: str, facts: Facts) -> list[str]:
-    """Contradictions between the narrative and the telemetry (empty list when consistent)."""
-    problems: list[str] = []
-    if facts.plant_contacts == 0:
-        for pattern in CONTACT_CONTRADICTIONS:
-            match = re.search(pattern, text, re.IGNORECASE)
-            if match:
-                problems.append(
-                    f"claims a plant contact ({match.group(0)!r}) but the telemetry reports 0"
-                )
-                break
-    status_claim = re.search(VERDICT_LINE, text, re.IGNORECASE)
-    if (
-        status_claim
-        and facts.verdict != "SUCCESS"
-        and re.search(r"\bsucc(?:ess|essful|eeded)\b", status_claim.group(0), re.IGNORECASE)
-    ):
-        problems.append(f"calls the mission a success, but the verdict is {facts.verdict}")
-    if (
-        status_claim
-        and facts.verdict == "FAIL"
-        and re.search(r"\b(?:partial|success\w*)\b", status_claim.group(0), re.IGNORECASE)
-    ):
-        problems.append("does not report the mission as failed (it touched plants)")
-
-    for value in DURATION.findall(text):
-        minutes = float(value)
-        if abs(minutes - facts.minutes) > DURATION_TOLERANCE_MIN:
-            problems.append(
-                f"states a duration of {minutes:g} minutes; the telemetry says "
-                f"{facts.minutes:.2f} minutes"
-            )
-            break
-    return problems
 
 
 def verified_header(facts: Facts) -> str:

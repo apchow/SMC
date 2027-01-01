@@ -100,25 +100,33 @@ class Facts:
     probes_used: int | None
     valid_probes: int
     lane_coverage: float
+    aborted: str = ""  # why a rover mission stopped early
 
     @classmethod
     def from_metrics(cls, rules: Rules, metrics: dict[str, Any]) -> "Facts":
-        map_m = metrics.get("map") or {}
-        run_m = metrics.get("run") or {}
+        map_m = metrics.get("map")
+        run_m = metrics.get("run")
+        if not isinstance(map_m, dict):
+            map_m = {}
+        if not isinstance(run_m, dict):
+            run_m = {}
 
         def num(source: dict[str, Any], key: str, default: float = 0.0) -> float:
             value = source.get(key)
-            if value is None:
+            if value is None or isinstance(value, bool):
                 return default
             try:
-                return float(value)
-            except (TypeError, ValueError):
+                result = float(value)
+                return result if math.isfinite(result) else default
+            except (TypeError, ValueError, OverflowError):
                 return default
 
-        raw_contacts = run_m.get("plant_contacts")
-        plant_contacts = -1 if raw_contacts is None else int(num(run_m, "plant_contacts", -1.0))
-        raw_probes = run_m.get("probes_used")
-        probes_used = None if raw_probes is None else int(num(run_m, "probes_used", 0.0))
+        def count(key: str) -> int:
+            value = num(run_m, key, -1.0)
+            return int(value) if value.is_integer() and value >= 0 else -1
+
+        plant_contacts = count("plant_contacts")
+        probes_used = None if run_m.get("probes_used") is None else count("probes_used")
         return cls(
             rules=rules,
             policy=str(metrics.get("policy", "unknown")),
@@ -129,10 +137,11 @@ class Facts:
             dry_f1=num(map_m, "dry_f1", math.nan),
             dry_recall=num(map_m, "dry_recall", math.nan),
             calibration_95=num(map_m, "calibration_95", math.nan),
-            truth_dry_fraction=num(map_m, "truth_dry_fraction", 0.0),
+            truth_dry_fraction=num(map_m, "truth_dry_fraction", math.nan),
             probes_used=probes_used,
-            valid_probes=int(num(run_m, "valid_probes")),
+            valid_probes=count("valid_probes"),
             lane_coverage=num(run_m, "lane_coverage"),
+            aborted=str(metrics.get("aborted") or ""),
         )
 
     @property
@@ -159,6 +168,8 @@ class Facts:
         given these: left to guess, it invents a reason (it once blamed "0 plant contacts")."""
         r = self.rules
         out = []
+        if self.aborted:
+            out.append(f"the mission stopped early: {self.aborted}")
         if self.plant_contacts < 0:
             out.append("plant contact count is missing from the metrics")
         elif self.plant_contacts > r.max_plant_contacts:
@@ -167,30 +178,35 @@ class Facts:
                 f"the limit is {r.max_plant_contacts}"
             )
         # A field with no dry zone has no dry scores (metrics.json holds null): not a shortfall.
-        if self.truth_dry_fraction > r.dry_area_to_judge:
-            if not math.isfinite(self.dry_recall):
+        if not 0 <= self.truth_dry_fraction <= 1:
+            out.append("dry-area fraction is missing or invalid")
+        elif self.truth_dry_fraction > r.dry_area_to_judge:
+            if not 0 <= self.dry_recall <= 1:
                 out.append("dry-area recall is missing from the metrics")
             elif self.dry_recall < r.min_dry_recall:
                 out.append(
                     f"the map found only {self.dry_recall:.0%} of the truly dry area "
                     f"(at least {r.min_dry_recall:.0%} is needed)"
                 )
-            elif not math.isfinite(self.dry_f1):
+            elif not 0 <= self.dry_f1 <= 1:
                 out.append("dry-zone F1 is missing from the metrics")
             elif self.dry_f1 < r.min_dry_f1:
                 out.append(
                     f"dry-zone F1 is {self.dry_f1:.2f} (at least {r.min_dry_f1:.2f} is needed)"
                 )
-        if self.probes_used is not None:
-            if self.probes_used <= 0:
-                out.append("no probes were taken during the survey")
-            elif self.probe_success < r.min_probe_success:
-                out.append(
-                    f"only {self.valid_probes} of {self.probes_used} probes returned a value "
-                    f"(at least {r.min_probe_success:.0%} is needed)"
-                )
-        if not math.isfinite(self.rmse):
-            out.append("map error (RMSE) is missing or non-finite")
+        if self.probes_used is None or self.probes_used < 0:
+            out.append("probe count is missing or invalid")
+        elif self.probes_used == 0:
+            out.append("no probes were taken during the survey")
+        elif not 0 <= self.valid_probes <= self.probes_used:
+            out.append("valid probe count is missing or inconsistent")
+        elif self.probe_success < r.min_probe_success:
+            out.append(
+                f"only {self.valid_probes} of {self.probes_used} probes returned a value "
+                f"(at least {r.min_probe_success:.0%} is needed)"
+            )
+        if not math.isfinite(self.rmse) or self.rmse < 0:
+            out.append("map error (RMSE) is missing or invalid")
         elif self.rmse > r.max_rmse:
             out.append(f"map error (RMSE) is {self.rmse:.4f} VWC (at most {r.max_rmse} is allowed)")
         return out
@@ -198,4 +214,8 @@ class Facts:
     @property
     def why(self) -> str:
         """One sentence explaining the verdict."""
-        return "; ".join(self.shortfalls) or "no plant was touched and every target was met"
+        if reasons := self.shortfalls:
+            return "; ".join(reasons)
+        if self.plant_contacts:
+            return "plant contacts stayed within the allowed limit and every target was met"
+        return "no plant was touched and every target was met"

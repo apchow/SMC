@@ -171,9 +171,9 @@ def test_planned_survey_waits_out_the_rain() -> None:
     rain = load(Path(__file__).resolve().parents[1] / "configs" / "scenarios" / "rain_shower.yaml")
     assert rain.weather is not None
     over = max(e.start_s + e.duration_s for e in rain.weather.rain)
-    res = run_survey(rain, 0, PLANNED, budget=60, deadline=3000.0)
-    assert max(r.t for r in res.readings) <= 3000.0
-    assert sum(r.t >= over for r in res.readings) >= 40  # spatial coverage: 15 of 60
+    res = run_survey(rain, 0, PLANNED, budget=60, deadline=3600.0)  # a stop takes 20.1 s
+    assert max(r.t for r in res.readings) <= 3600.0
+    assert sum(r.t >= over for r in res.readings) >= 40  # spatial coverage: 27 of 60
 
 
 def test_dov_bids_only_on_the_most_uncertain_cells(cfg: SimConfig) -> None:
@@ -208,3 +208,22 @@ def test_misclassification_gain_peaks_at_the_edge_of_a_dry_patch(cfg: SimConfig)
     ivr, emr = out
     assert np.isfinite(ivr).all() and np.isfinite(emr).all() and (emr >= -1e-12).all()
     assert np.sqrt(d2[int(np.argmax(emr))]) < 5.0  # where the threshold is in doubt
+
+
+def test_prepared_segment_matches_public_commands(cfg: SimConfig) -> None:
+    follower = PurePursuit(cfg.rover)
+    assert poses([]).shape == (0, 3)
+    for end in [(0.0, 0.0), (0.0, 1.0), (-2.0, 0.0), (1.7, 2.1)]:
+        start = (0.0, 0.0)
+        initial = RoverState(*start, 0.0)
+        state = initial
+        expected = []
+        while not follower.done(state, start, end):
+            v, w = follower.command(state, start, end, cfg.dt)
+            state = step(state, v, w, cfg.dt, cfg.rover)
+            expected.append(state)
+            assert len(expected) < 1000
+        assert drive_segment(initial, start, end, follower, cfg.dt) == expected
+        np.testing.assert_array_equal(
+            poses(expected), np.array([(s.x, s.y, s.theta) for s in expected]).reshape(-1, 3)
+        )

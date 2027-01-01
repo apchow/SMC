@@ -21,12 +21,20 @@ const GradeShader = {
     uContrast: { value: 1.04 },
     uSaturation: { value: 1.05 },
     uVignette: { value: 0.14 },
+    uSharp: { value: 0 }, // for a picture drawn smaller than the screen
+    uTexel: { value: new THREE.Vector2(1, 1) },
     uWarmth: { value: 0.025 }, // positive in warm desert sun, slightly negative in overcast rain
   },
   vertexShader: "varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
-  fragmentShader: `uniform sampler2D tDiffuse; uniform float uContrast, uSaturation, uVignette, uWarmth; varying vec2 vUv;
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float uContrast, uSaturation, uVignette, uWarmth, uSharp; uniform vec2 uTexel; varying vec2 vUv;
     void main() {
       vec4 c = texture2D(tDiffuse, vUv);
+      if (uSharp > 0.0) {
+        // Contrast against the four neighbours, held inside their range so that edges get no halo.
+        vec3 n = texture2D(tDiffuse, vUv + vec2(0.0, uTexel.y)).rgb, s = texture2D(tDiffuse, vUv - vec2(0.0, uTexel.y)).rgb;
+        vec3 e = texture2D(tDiffuse, vUv + vec2(uTexel.x, 0.0)).rgb, w = texture2D(tDiffuse, vUv - vec2(uTexel.x, 0.0)).rgb;
+        c.rgb = clamp(c.rgb + (c.rgb - (n + s + e + w) * 0.25) * uSharp, min(c.rgb, min(min(n, s), min(e, w))), max(c.rgb, max(max(n, s), max(e, w))));
+      }
       float l = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
       vec3 col = mix(vec3(l), c.rgb, uSaturation);
       // Subtle sunlit highlight warmth and cool shadow fill for organic depth
@@ -48,6 +56,7 @@ export const QUALITY = {
   low: { label: "Low", pixelRatio: 1, shadowMap: 2048, post: false },
   medium: { label: "Medium", pixelRatio: 1.5, shadowMap: 4096, post: true, aoSamples: 8 },
   high: { label: "High", pixelRatio: 2, shadowMap: 4096, post: true, aoSamples: 16 },
+  photoreal: { label: "Photoreal", pixelRatio: 2, shadowMap: 2048, post: true, aoSamples: 24 }, // rest in photoreal/
 };
 
 /** Sun direction (in the photo's frame) and horizon colour, read from the sky's pixels. */
@@ -215,13 +224,19 @@ export async function createView(D, qualityName = "medium") {
 
   // Sky and image-based light (HalfFloatType halves CPU/GPU HDR texture RAM vs FloatType).
   const hdr = await new HDRLoader().setDataType(THREE.HalfFloatType).loadAsync(SKY);
-  const { sun: sunInPhoto, horizon } = readSky(hdr.image);
+  // A zero-copy view gives native half-float conversion on supporting browsers.
+  // Keep the original Uint16Array on the GPU texture and on older browsers.
+  const { data } = hdr.image;
+  const pixels = data instanceof Uint16Array && typeof Float16Array !== "undefined"
+    ? { ...hdr.image, data: new Float16Array(data.buffer, data.byteOffset, data.length) }
+    : hdr.image;
+  const { sun: sunInPhoto, horizon } = readSky(pixels);
   hdr.mapping = THREE.EquirectangularReflectionMapping;
   scene.background = hdr;
   scene.backgroundRotation.set(0, SKY_TURN, 0);
   scene.environmentRotation.set(0, SKY_TURN, 0);
   const pmrem = new THREE.PMREMGenerator(renderer);
-  const lightSky = lightingSky(hdr.image, horizon);
+  const lightSky = lightingSky(pixels, horizon);
   scene.environment = pmrem.fromEquirectangular(lightSky).texture;
   lightSky.dispose();
   pmrem.dispose();
@@ -287,18 +302,24 @@ export async function createView(D, qualityName = "medium") {
   }
 
   let q = QUALITY[qualityName] ?? QUALITY.medium;
+  let scale = 1; // Photoreal draws smaller while playing on slow chips
   const resize = () => {
     const w = viewport.clientWidth;
     const h = viewport.clientHeight;
     if (w < 1 || h < 1) return; // hidden tab or collapsed container
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
-    const ratio = Math.min(devicePixelRatio, q.pixelRatio);
+    const full = Math.min(devicePixelRatio, q.pixelRatio);
+    // A small window never drops below half a megapixel: it would look blocky and gain little.
+    const share = Math.max(scale, Math.min(1, Math.sqrt(5e5 / (w * h * full * full))));
+    const ratio = full * share;
     renderer.setPixelRatio(ratio);
     renderer.setSize(w, h);
     if (composer && q.post) {
       composer.setPixelRatio(ratio);
       composer.setSize(w, h);
+      grade.uniforms.uSharp.value = share < 1 ? 0.45 : 0;
+      grade.uniforms.uTexel.value.set(1 / (w * ratio), 1 / (h * ratio));
     }
   };
   function setQuality(name) {
@@ -397,6 +418,21 @@ export async function createView(D, qualityName = "medium") {
     sunDir,
     sun,
     setQuality,
+    /** Draw smaller, and with fewer samples per pixel, when the preset cannot keep its pace. */
+    setScale(value, samples = 4) {
+      if (composer && composer.renderTarget1.samples !== samples) {
+        for (const target of [composer.renderTarget1, composer.renderTarget2]) {
+          target.samples = samples;
+          target.dispose();
+        }
+      }
+      if (value === scale) return;
+      scale = value;
+      resize();
+    },
+    get composer() {
+      return composer;
+    },
     setAtmosphere,
     skipGtao(obj) {
       if (obj) gtaoSkip.add(obj);

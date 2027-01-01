@@ -12,7 +12,10 @@ import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
+
+if TYPE_CHECKING:
+    from agrisim.irrigation import IrrigationPlan
 
 from agrisim.store import RunStore
 from agrisim.verdict import Facts, Rules, load_rules
@@ -72,6 +75,10 @@ def _load_hotspots(run_dir: Path, limit: int = 10) -> list[dict[str, str]]:
         return sorted(valid, key=lambda r: float(r["value_vwc"]))[:limit]
     except (ValueError, KeyError):
         return valid[:limit]
+
+
+def _no_data(valves: dict[str, Any]) -> bool:
+    return any(v.get("status") == "NO_DATA" for v in valves.get("valves", []))
 
 
 def _load_valve_schedule(run_dir: Path) -> dict[str, Any] | None:
@@ -161,6 +168,8 @@ def build_prompt(
         if valves
         else "No valve schedule file saved."
     )
+    if valves and _no_data(valves):
+        irr_line = "No irrigation plan: too few valid readings. The survey must be repeated."
     return (
         "### VERIFIED TELEMETRY (authoritative; do not contradict)\n"
         f"- Mission verdict: {facts.verdict} ({facts.why})\n"
@@ -186,16 +195,23 @@ def _offline_narrative(
     history: str,
 ) -> str:
     """Deterministic zero-network agronomist narrative strictly grounded in telemetry."""
+    drove = "completed the `{}` survey in"
+    if facts.aborted:
+        drove = "stopped the `{}` survey early, after"
     lines = [
         f"1. **Mission Status**: Mission status is **{facts.verdict}** ({facts.why}). "
-        f"The rover completed the `{facts.policy}` survey in {facts.minutes:.2f} minutes "
+        f"The rover {drove.format(facts.policy)} {facts.minutes:.2f} minutes "
         f"({facts.path_m:.1f} m driven) with {facts.plant_contacts} plant contacts.",
         f"2. **Map Reliability**: Kriging map RMSE is {facts.rmse:.4f} VWC with "
         f"{facts.valid_probes}/{facts.probes_used} valid probes ({facts.probe_success:.0%}), "
         f"dry recall {facts.dry_recall:.2f}, dry F1 {facts.dry_f1:.2f}, and 95% interval "
         f"calibration {facts.calibration_95:.2f}.",
     ]
-    if valves is not None:
+    if valves is not None and _no_data(valves):
+        lines.append(
+            "3. **Per-Zone Irrigation Plan**: None. Too few valid readings. Repeat the survey."
+        )
+    elif valves is not None:
         active = [v for v in valves.get("valves", []) if v.get("status") == "IRRIGATE"]
         top_z = ", ".join(
             f"{z['zone_id']} ({z['litres']} L / {float(z['run_minutes']) / 60.0:.1f} h)"
@@ -291,38 +307,42 @@ def generate_debrief(
         narrative = cache_data[prompt_sha]
         cached = True
     else:
-        from openai import OpenAI
+        from openai import OpenAI, OpenAIError
 
-        model_label = model
-        client = OpenAI(base_url=base_url, api_key=api_key, timeout=120.0)
-        messages: list[dict[str, str]] = [
-            {"role": "system", "content": "You are a concise, grounded agricultural analyst."},
-            {"role": "user", "content": prompt},
-        ]
-        resp = client.chat.completions.create(  # type: ignore[call-overload]
-            model=model, messages=messages, reasoning_effort="none", max_tokens=1200
-        )
-        narrative = (resp.choices[0].message.content or "").strip()
-        if not narrative:
-            raise RuntimeError(f"model {model!r} returned empty text")
-        first_issues = validate_narrative(narrative, facts)
-        if first_issues:
-            messages += [
-                {"role": "assistant", "content": narrative},
-                {
-                    "role": "user",
-                    "content": "Fix these contradictions against telemetry:\n"
-                    + "\n".join(f"- {p}" for p in first_issues),
-                },
+        try:
+            model_label = model
+            client = OpenAI(base_url=base_url, api_key=api_key, timeout=120.0)
+            messages: list[dict[str, str]] = [
+                {"role": "system", "content": "You are a concise, grounded agricultural analyst."},
+                {"role": "user", "content": prompt},
             ]
-            resp2 = client.chat.completions.create(  # type: ignore[call-overload]
+            resp = client.chat.completions.create(  # type: ignore[call-overload]
                 model=model, messages=messages, reasoning_effort="none", max_tokens=1200
             )
-            narrative = (resp2.choices[0].message.content or "").strip() or narrative
-        cache_data[prompt_sha] = narrative
-        tmp = cache_file.with_suffix(".json.tmp")
-        tmp.write_text(json.dumps(cache_data, indent=2), encoding="utf-8")
-        os.replace(tmp, cache_file)
+            narrative = (resp.choices[0].message.content or "").strip()
+            if not narrative:
+                raise RuntimeError(f"model {model!r} returned empty text")
+            first_issues = validate_narrative(narrative, facts)
+            if first_issues:
+                messages += [
+                    {"role": "assistant", "content": narrative},
+                    {
+                        "role": "user",
+                        "content": "Fix these contradictions against telemetry:\n"
+                        + "\n".join(f"- {p}" for p in first_issues),
+                    },
+                ]
+                resp2 = client.chat.completions.create(  # type: ignore[call-overload]
+                    model=model, messages=messages, reasoning_effort="none", max_tokens=1200
+                )
+                narrative = (resp2.choices[0].message.content or "").strip() or narrative
+            cache_data[prompt_sha] = narrative
+            tmp = cache_file.with_suffix(".json.tmp")
+            tmp.write_text(json.dumps(cache_data, indent=2), encoding="utf-8")
+            os.replace(tmp, cache_file)
+        except OpenAIError:  # no model server, or it refused: the offline text still helps
+            model_label = "offline-template"
+            narrative = _offline_narrative(facts, hotspots, valves, history)
 
     issues = tuple(validate_narrative(narrative, facts))
     md = _render_markdown(facts, narrative, list(issues), backend, model_label)
@@ -335,3 +355,64 @@ def generate_debrief(
         issues=issues,
         markdown=md,
     )
+
+
+# Short, offline templates for operator review. No model, network or simulated truth.
+INSPECTION_TEXT = {
+    "en": (
+        "Simulation. Check soil moisture before watering.",
+        "Zones to check",
+        "Emitters to inspect",
+        "Too few successful readings. Repeat the survey.",
+    ),
+    "kn": (
+        "ಇದು ಅನುಕರಣೆ. ನೀರು ಹಾಯಿಸುವ ಮೊದಲು ಮಣ್ಣಿನ ತೇವಾಂಶ ಪರಿಶೀಲಿಸಿ.",
+        "ಪರಿಶೀಲಿಸಬೇಕಾದ ವಲಯಗಳು",
+        "ಪರಿಶೀಲಿಸಬೇಕಾದ ಡ್ರಿಪ್ಪರ್‌ಗಳು",
+        "ಸಾಕಷ್ಟು ಅಳತೆಗಳು ಸಿಕ್ಕಿಲ್ಲ. ಮತ್ತೆ ಸಮೀಕ್ಷೆ ಮಾಡಿ.",
+    ),
+    "mr": (
+        "हे सिम्युलेशन आहे. पाणी देण्यापूर्वी मातीतील ओलावा तपासा.",
+        "तपासायचे विभाग",
+        "तपासायचे ड्रीपर",
+        "पुरेशी मोजमापे मिळाली नाहीत. पुन्हा सर्वेक्षण करा.",
+    ),
+    "hi": (
+        "यह सिमुलेशन है। सिंचाई से पहले मिट्टी की नमी जाँचें।",
+        "जाँच के क्षेत्र",
+        "जाँच के ड्रिपर",
+        "पर्याप्त माप नहीं मिले। फिर से सर्वेक्षण करें।",
+    ),
+    "te": (
+        "ఇది అనుకరణ. నీరు పెట్టే ముందు నేల తేమను తనిఖీ చేయండి.",
+        "తనిఖీ చేయాల్సిన ప్రాంతాలు",
+        "తనిఖీ చేయాల్సిన డ్రిప్పర్లు",
+        "తగినన్ని కొలతలు లేవు. మళ్లీ సర్వే చేయండి.",
+    ),
+}
+
+
+def inspection_note(
+    language: str,
+    plan: "IrrigationPlan",
+    probes: Path,
+    tickets: list[dict[str, Any]] | None,
+    rules: Rules | None = None,
+) -> str:
+    """Summarise the current plan and matched responses, without issuing valve commands."""
+    warning, zones, emitters, repeat = INSPECTION_TEXT[language]
+    with probes.open(encoding="utf-8-sig", newline="") as f:
+        flags = [row["valid"].strip().lower() in ("true", "1") for row in csv.DictReader(f)]
+    failing = not flags or sum(flags) / len(flags) < (rules or _default_rules()).min_probe_success
+    if failing or any(z.status == "NO_DATA" for z in plan.zones):
+        return warning + "\n" + repeat + "\n"
+    ids = [z.zone_id for z in plan.zones if z.status == "IRRIGATE"]
+    lines = [warning, f"{zones} ({len(ids)}) " + ", ".join(ids)]
+    if tickets is not None:
+        labels = []
+        for t in tickets:
+            if not re.fullmatch(r"[\w.-]{1,40}", t["row_id"]):
+                raise ValueError("expected a short row identifier")
+            labels.append(f"{t['row_id']}/{t['emitter']}")
+        lines.append(f"{emitters} ({len(labels)}) " + ", ".join(labels))
+    return "\n".join(line.rstrip() for line in lines) + "\n"

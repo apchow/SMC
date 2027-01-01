@@ -54,7 +54,8 @@ def test_rerun_recording_written(cfg: SimConfig, tmp_path: Path) -> None:
 
 def test_cli_bad_config_is_a_clean_error(tmp_path: Path, demo_path: Path) -> None:
     wide = tmp_path / "wide.yaml"
-    text = demo_path.read_text(encoding="utf-8").replace("  width: 0.40 ", "  width: 0.60 ")
+    text = demo_path.read_text(encoding="utf-8").replace("  width: 0.392 ", "  width: 0.60 ")
+    assert "  width: 0.60 " in text  # or the edit above changed nothing
     wide.write_text(text, encoding="utf-8")
     out = tmp_path / "runs"
     res = CliRunner().invoke(app, ["run", "--config", str(wide), "--out", str(out)])

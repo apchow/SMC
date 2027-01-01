@@ -9,7 +9,7 @@ import csv
 import json
 import math
 import os
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
@@ -39,7 +39,7 @@ class ZoneRecommendation:
     deficit_vwc: float
     litres: float
     confidence: float
-    status: Literal["IRRIGATE", "OK", "OVERWET"]
+    status: Literal["IRRIGATE", "OK", "OVERWET", "NO_DATA"]
 
 
 @dataclass(frozen=True)
@@ -111,6 +111,7 @@ def build_irrigation_plan(
     overwet_vwc: float = 0.40,
     z_alpha: float = 1.0,
     segments_per_row: int = 1,
+    valid_readings: int | None = None,
 ) -> IrrigationPlan:
     """Compute conservative per-zone irrigation volumes from kriging mean and variance only."""
     if root_depth_m <= 0:
@@ -122,6 +123,9 @@ def build_irrigation_plan(
     target = min(target, cfg.soil.vwc_clip[1])
     sd_grid = np.sqrt(np.where(np.isfinite(var), np.maximum(var, 0.0), np.nan))
     ref_sd = max(cfg.soil.std_vwc, 0.01)
+    # Fewer readings than the mapper needs say nothing about the field: order no water on a guess.
+    too_few = valid_readings is not None and valid_readings < max(2, cfg.mapping.min_readings)
+    no_data = too_few or not np.isfinite(mean).any()
     recs: list[ZoneRecommendation] = []
     for zid, r_idx, s_idx, sx0, sx1, ry, area_m2, mask in _zone_masks(
         layout, grid, segments_per_row
@@ -144,7 +148,7 @@ def build_irrigation_plan(
         )
         if conservative < trigger:
             deficit = max(0.0, target - conservative)
-            status: Literal["IRRIGATE", "OK", "OVERWET"] = "IRRIGATE"
+            status: Literal["IRRIGATE", "OK", "OVERWET", "NO_DATA"] = "IRRIGATE"
         elif z_mean > overwet_vwc:
             deficit = 0.0
             status = "OVERWET"
@@ -153,6 +157,8 @@ def build_irrigation_plan(
             status = "OK"
         litres = deficit * root_depth_m * area_m2 * 1000.0
         conf = float(np.clip(1.0 - z_sd / (2.0 * ref_sd), 0.0, 1.0))
+        if no_data:
+            deficit, litres, conf, status = 0.0, 0.0, 0.0, "NO_DATA"
         recs.append(
             ZoneRecommendation(
                 zone_id=zid,
@@ -193,14 +199,19 @@ def evaluate_water_regret(
     *,
     under_weight: float = 3.0,
     over_weight: float = 1.0,
+    uniform_depth_mm: float | None = None,
     segments_per_row: int = 1,
 ) -> WaterRegretMetrics:
     """Offline evaluation of asymmetric water regret (under-watering penalised > over-watering).
 
-    Compares the zone plan against both clairvoyant zone truth and uniform irrigation (applying
-    the maximum zone's planned depth uniformly across all zones, or field-mean deficit when zero).
+    Compare with uniform irrigation at the largest planned depth by default. A benchmark
+    may instead specify a common, fixed depth independent of the policy being evaluated.
     """
-    if under_weight <= 0 or over_weight <= 0:
+    if uniform_depth_mm is not None and (
+        not math.isfinite(uniform_depth_mm) or uniform_depth_mm < 0
+    ):
+        raise ValueError("uniform_depth_mm must be finite and nonnegative")
+    if not all(math.isfinite(w) and w > 0 for w in (under_weight, over_weight)):
         raise ValueError("regret weights must be > 0")
     masks = _zone_masks(layout, grid, segments_per_row)
     if len(masks) != len(plan.zones):
@@ -227,7 +238,7 @@ def evaluate_water_regret(
     # must do to prevent crop stress in the driest row without zone-level mapping).
     depths_mm = plan_arr / np.maximum(area_arr, 1e-6)
     max_depth_mm = float(depths_mm.max()) if depths_mm.size else 0.0
-    unif_arr = max_depth_mm * area_arr
+    unif_arr = (max_depth_mm if uniform_depth_mm is None else uniform_depth_mm) * area_arr
     u_under = float(np.maximum(true_arr - unif_arr, 0.0).sum())
     u_over = float(np.maximum(unif_arr - true_arr, 0.0).sum())
     unif_regret = under_weight * u_under + over_weight * u_over
@@ -300,15 +311,67 @@ def write_irrigation_plan_csv(plan: IrrigationPlan, path: Path) -> Path:
     return path
 
 
+def emitter_faults(path: Path) -> list[dict[str, Any]]:
+    """Flag an unusually weak response against adjacent, equally watered emitters.
+
+    The operator supplies matched pre/post observations on one irrigation cycle.
+    sigma_vwc is the measured uncertainty of the *change* for that emitter.
+    """
+    rows: dict[tuple[str, int], tuple[float, float]] = {}
+    with path.open(encoding="utf-8-sig", newline="") as f:
+        for row in csv.DictReader(f):
+            key = row["row_id"], int(row["emitter"])
+            before, after, sigma = (float(row[k]) for k in ("before_vwc", "after_vwc", "sigma_vwc"))
+            if (
+                key in rows
+                or not key[0]
+                or key[1] < 1
+                or not 0 <= before <= 1
+                or not 0 <= after <= 1
+                or not 0 < sigma <= 1
+            ):
+                raise ValueError("duplicate emitter, invalid VWC or invalid uncertainty")
+            rows[key] = after - before, sigma
+    if not rows:
+        raise ValueError("no paired measurements")
+    tickets = []
+    for (lane, i), (delta, sd) in sorted(rows.items()):
+        a, b = rows.get((lane, i - 1)), rows.get((lane, i + 1))
+        if a is None or b is None:
+            continue
+        expected = 0.5 * (a[0] + b[0])
+        z = (expected - delta) / math.sqrt(sd**2 + 0.25 * (a[1] ** 2 + b[1] ** 2))
+        if expected > 0 and z > 2:
+            tickets.append(
+                dict(
+                    row_id=lane,
+                    emitter=i,
+                    delta_vwc=delta,
+                    expected_vwc=expected,
+                    z_score=z,
+                    action="inspect emitter",
+                )
+            )
+    return tickets
+
+
 def write_valve_schedule_json(
     plan: IrrigationPlan,
     path: Path,
     *,
-    emitter_l_per_h: float = 1.0,
-    emitter_spacing_m: float = 0.5,
+    cfg: SimConfig | None = None,
+    emitter_l_per_h: float | None = None,
+    emitter_spacing_m: float | None = None,
 ) -> Path:
     """Export controller-agnostic drip valve schedule JSON (run minutes per lateral)."""
-    if emitter_l_per_h <= 0 or emitter_spacing_m <= 0:
+    physical = cfg.weather.physical if cfg and cfg.weather else None
+    events = physical.irrigation if physical else ()
+    # One installed drip line per row. The first event describes its rated hardware.
+    if emitter_l_per_h is None:
+        emitter_l_per_h = events[0].emitter_l_per_h if events else 1.0
+    if emitter_spacing_m is None:
+        emitter_spacing_m = events[0].emitter_spacing if events else 0.5
+    if not all(math.isfinite(x) and x > 0 for x in (emitter_l_per_h, emitter_spacing_m)):
         raise ValueError("emitter_l_per_h and emitter_spacing_m must be > 0")
     path.parent.mkdir(parents=True, exist_ok=True)
     valves: list[dict[str, Any]] = []
@@ -335,20 +398,11 @@ def write_valve_schedule_json(
         "trigger_vwc": plan.trigger_vwc,
         "total_litres": plan.total_litres,
         "zones_to_irrigate": plan.zones_to_irrigate,
+        "emitter_l_per_h": emitter_l_per_h,
+        "emitter_spacing_m": emitter_spacing_m,
         "valves": valves,
     }
     tmp = path.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(doc, indent=2, allow_nan=False) + "\n", encoding="utf-8")
     os.replace(tmp, path)
     return path
-
-
-def plan_summary_dict(plan: IrrigationPlan) -> dict[str, Any]:
-    """Compact JSON-safe summary dict for API responses and console views."""
-    out: dict[str, Any] = asdict(plan)
-    out["zones"] = [asdict(z) for z in plan.zones]
-    for z in out["zones"]:
-        for k, v in list(z.items()):
-            if isinstance(v, float) and not math.isfinite(v):
-                z[k] = None
-    return out

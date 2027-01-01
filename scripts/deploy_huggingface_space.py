@@ -13,7 +13,6 @@ import tempfile
 from pathlib import Path
 
 import yaml
-from huggingface_hub import HfApi
 
 SPACE = "Auenchanters/SMC"
 ROOT = Path(__file__).resolve().parents[1]
@@ -55,8 +54,13 @@ def _stage_and_validate(stage: Path) -> list[Path]:
             continue
         raw = yaml.safe_load(cfg_path.read_text(encoding="utf-8")) or {}
         base = raw.get("extends") if isinstance(raw, dict) else None
-        if isinstance(base, str):
-            target = (cfg_path.parent / base).resolve()
+        if base is None:
+            continue
+        for name in base if isinstance(base, list) else [base]:
+            if not isinstance(name, str):
+                missing.append(cfg_path.relative_to(stage))
+                break
+            target = (cfg_path.parent / name).resolve()
             if not target.is_relative_to(stage_resolved) or not target.is_file():
                 missing.append(cfg_path.relative_to(stage))
     if missing:
@@ -76,18 +80,20 @@ def main() -> None:
         print(f"staged {len(files)} files ({total_mb:.2f} MiB)")
         if args.dry_run:
             return
+        from huggingface_hub import HfApi  # deploy_vercel.py stages the same files without it
+
         sha = _git_sha()
         HfApi().upload_folder(
             folder_path=stage,
             repo_id=SPACE,
             repo_type="space",
             commit_message=f"Deploy from SMC ({sha})",
-            delete_patterns=[
-                "agrisim/**/*.py",
-                "agrisim/viewer3d/**/*",
-                "configs/**/*.yaml",
+            delete_patterns=[  # fnmatch: * also crosses folders
+                "agrisim/*.py",
+                "agrisim/viewer3d/*",
+                "configs/*.yaml",
                 "benchmarks/v1/worlds/*.yaml",
-                "web/**/*",
+                "web/*",
             ],
         )
     print(f"deployed: https://huggingface.co/spaces/{SPACE}")

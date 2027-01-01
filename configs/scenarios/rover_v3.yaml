@@ -2,6 +2,7 @@
 extends: ../demo.yaml
 
 rover:
+  visual_model: null        # drawn as V3
   width: 0.392              # 336 mm track + 56 mm tyre (fits demo.yaml 1.2 m rows w/ 50 mm margin)
   length: 0.640             # rear bumper -302 mm to front scan beam +338 mm
   max_speed: 0.5            # PLACEHOLDER: calibrate on soft tilled loam

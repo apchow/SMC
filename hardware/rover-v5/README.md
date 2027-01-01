@@ -2,7 +2,7 @@
 
 V4 with a low probe lift and a closed body: 439 mm tall instead of 684 mm, 33.5 kg, with the same 100 mm probe depth. The lift folds up inside the body in two stages, under one curved white cover. [DESIGN.md](DESIGN.md) says what changed, why, and what must be proven first.
 
-**Status:** a design only. Nothing has been bought or built, and it has no firmware. [rover-v3](../rover-v3/README.md) is still the production-intent design that the simulator mirrors.
+**Status:** a design only. Nothing has been bought or built, and it has no firmware. The simulator drives V5 by default; [rover-v3](../rover-v3/README.md) is still the production-intent design.
 
 ![Side](pictures/side.png)
 

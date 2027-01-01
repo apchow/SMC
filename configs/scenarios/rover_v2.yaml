@@ -3,6 +3,8 @@
 extends: ../demo.yaml
 
 rover:
+  visual_model: null        # drawn as V3; there is no V2 model
+  max_yaw_rate: 1.0         # PLACEHOLDER: calibrate
   width: 0.40               # 395 mm over the tyres, rounded up
   length: 0.58              # 572 mm, camera beam to rear tyre, rounded up
 

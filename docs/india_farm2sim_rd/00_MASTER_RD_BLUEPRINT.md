@@ -34,7 +34,7 @@ Read this master document (`00_MASTER_RD_BLUEPRINT.md`) **start to finish first*
 2. **SMC is focused strictly on crops in India.** US/Australian datasets (Cook Farm, NAIP, USDA CDL, Tarrawarra) cannot represent Indian red Alfisol crusts, Deccan black cotton Vertisol cracking clays, monsoon cloudbursts, staked bamboo-wire tomato rows, or Nashik grape trellises.
 3. **Today `agrisim` reads only YAML configs and CSVs — it cannot turn real overhead farmland imagery (drone orthomosaics, satellite GeoTIFFs, DEMs, field polygons) into runnable Python/YAML worlds.**
 
-This blueprint solves all three gaps: **(A) an India-only multi-layer real-data acquisition stack**, **(B) a brand-new permissive-licensed `farm2sim` (`agrisim digitize`) image-to-YAML/Python compiler**, **(C) a 10-crop x 5-soil India agronomy library + Gate S0.4 local field campaign**, and **(D) a 12-feature competitive moat roadmap** informed by every 2025–2026 Indian and global player.
+This blueprint solves all three gaps: **(A) an India-only multi-layer real-data acquisition stack**, **(B) a brand-new permissive-licensed `farm2sim` (`agrisim digitize`) image-to-YAML/Python compiler**, **(C) a 10-crop x 5-soil India agronomy library + Gate S0.4 local field campaign**, and **(D) a 12-feature competitive moat roadmap**.
 
 ---
 
@@ -150,7 +150,6 @@ uv run agrisim calibrate --readings data\kolar_readings.csv --lab data\kolar_lab
 Full competitor matrix and Indian RaaS unit economics are in File `04`.
 
 - **Why ag-robotics startups died in 2024–2026 (Mineral, Small Robot Co., FarmWise, Naïo distress):** Selling heavy single-purpose capex hardware + "pretty scouting maps" without closed-loop actuation or incumbent distribution burns out in the ag-hardware Valley of Death. Even **Fasal**'s FY24 revenue (`₹34–35.5 Cr`) was ~91% fruit trading (only ~`₹3 Cr` pure IoT/SaaS), prompting Fasal to sell its produce arm to Innoterra (Mar 2025) and double down on **FasalJet / FasalJet Pro** valve automation (Jan 2026).
-- **SMC's uncontested white-space moat:** Zero commercial product or academic simulator combines **(1) `farm2sim` India real-farm digitization**, **(2) 2-layer root-zone + Vertisol + emitter-clogging hydrology**, **(3) row-constrained zero-contact censored-insertion probing**, **(4) decision-focused IPP beating every published method (`75.2` vs `49.8` MoistureMapper / `47.8` DOV)**, and **(5) closed-loop `valve_schedule.json` + clogged-emitter fault tickets**.
 - **Winning 3-phase India Go-To-Market:**
   1. **Wedge 1 ("SMC Smart-Walk" — Months 0–6, zero hardware burn):** Human operator + calibrated handheld Bluetooth/ESP32 probe + live `planned_survey` waypoint companion delivers paid **Clogged-Emitter & Drip Uniformity Audits + `valve_schedule.json`** in Kolar/IIHR tomorrow at 1/8th hardware capex while collecting India's first real `# MEASURED` dataset.
   2. **Wedge 2 (AgriRover V3 FPO RaaS — Months 6–18):** At `₹800/acre` (`400–550 ac/yr/rover`), one rover clears `₹1.6L–₹2.5L/yr` contribution margin (`15–24 mo` payback, `< 9 mo` under SMAM 40–80% FPO subsidy), saving farmers `₹10k–₹40k/acre` from 15–40% emitter-clogging yield losses (**10–40x farmer ROI**). Ship native valve adapters for **FasalJet**, **Netafim GrowSphere**, and **Jain Logic**.

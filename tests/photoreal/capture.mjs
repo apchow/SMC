@@ -79,7 +79,7 @@ try {
     await writeFile(join(out, `${name}-high.jpg`), await page.shot());
     const began = Date.now();
     await page.run(`viewer.setQuality("photoreal")`);
-    await page.until("viewer.photoreal && viewer.photoreal.samples >= viewer.photoreal.wanted", 240000, "the finished still");
+    await page.until("viewer.photoreal?.detailed && viewer.photoreal.samples >= viewer.photoreal.wanted", 240000, "the finished still");
     await page.run(`document.getElementById("toasts").replaceChildren()`);
     await writeFile(join(out, `${name}-photoreal.jpg`), await page.shot());
     console.log(name, `${((Date.now() - began) / 1000).toFixed(1)} s`, JSON.stringify(await page.run("return viewer.photoreal")), page.problems.length ? page.problems : "");

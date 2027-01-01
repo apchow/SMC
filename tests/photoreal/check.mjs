@@ -46,6 +46,32 @@ await check("High asks for no Photoreal file", async (page) => {
   assert.deepEqual(faults(page), []);
 });
 
+await check("the preview gives way to full detail, and a detail map that fails leaves the preview", async (page) => {
+  await page.open(view("v5", "&paused"));
+  await page.run("viewer.setQuality('photoreal')");
+  await page.until("viewer.photoreal?.detailed");
+  await page.run("viewer.setQuality('high')");
+  site.blocked.add("brown_mud_normal.webp");
+  await page.run("viewer.setQuality('photoreal')");
+  await page.until("viewer.photoreal && viewer.photoreal.samples === viewer.photoreal.wanted", 180000);
+  site.blocked.clear();
+  assert.deepEqual(await page.run(`return [viewer.photoreal.detailed, ${NOTE}]`), [false, false]);
+});
+
+await check("playing draws the field in cells and leaves nothing behind", async (page) => {
+  await page.open(view("v5", "&paused"));
+  const triangles = `const i = viewer.renderer.info; i.autoReset = false; i.reset(); viewer.draw(); const n = i.render.triangles; i.autoReset = true; return n`;
+  const plain = await page.run(triangles);
+  await page.run("viewer.setQuality('photoreal')");
+  await page.until(READY);
+  await page.run("viewer.setSpeed(5); viewer.setPlaying(true); await new Promise((ok) => setTimeout(ok, 3000)); viewer.setPlaying(false)");
+  const cells = await page.run(triangles);
+  assert.ok(cells < plain / 4, `${cells} of ${plain} triangles`);
+  await page.run("viewer.setQuality('high'); viewer.setTime(0); await new Promise((ok) => setTimeout(ok, 1500))");
+  assert.equal(await page.run(triangles), plain);
+  assert.deepEqual(faults(page), []);
+});
+
 await check("ten switches keep the replay's place and give the memory back", async (page) => {
   await page.open(view("v5", "&paused"));
   await page.run("viewer.setTime(700); viewer.setLayer(0); await new Promise((ok) => setTimeout(ok, 2500))");
@@ -81,7 +107,7 @@ await check("the still restarts after a seek and finishes", async (page) => {
 });
 
 await check("a missing map explains itself and keeps High", async (page) => {
-  site.blocked.add("raked_dirt_normal");
+  site.blocked.add("raked_dirt_normal_preview");
   await page.open(view("v5", "&paused"));
   await page.run("viewer.setTime(300); viewer.setQuality('photoreal')");
   await page.until(NOTE);
@@ -103,7 +129,7 @@ await check("Auto after Photoreal leaves it, and a failure returns to the preset
   assert.equal(await page.run("return viewer.quality"), "Photoreal");
   await pick("auto");
   assert.deepEqual(await page.run("return [viewer.quality, viewer.photoreal]"), ["Medium", null]);
-  site.blocked.add("brown_mud_color");
+  site.blocked.add("brown_mud_color_preview");
   await pick("photoreal");
   await page.until(NOTE);
   site.blocked.clear();

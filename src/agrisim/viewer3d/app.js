@@ -32,7 +32,7 @@ async function stage(name, work) {
   li.className = "done";
   return out;
 }
-// Graphics: ?quality=low|medium|high|auto, else the viewer's last choice, else auto.
+// Graphics: ?quality=low|medium|high|photoreal|auto, else the viewer's last choice, else ?prefer=, else auto.
 const saved = (() => {
   try {
     return localStorage.getItem("agrisim.quality");
@@ -40,7 +40,7 @@ const saved = (() => {
     return null;
   }
 })();
-let qualityChoice = query.get("quality") ?? saved ?? "auto";
+let qualityChoice = query.get("quality") ?? saved ?? query.get("prefer") ?? "auto";
 const startQuality = { auto: "medium", photoreal: "high" }[qualityChoice] ?? qualityChoice;
 const low = startQuality === "low";
 
@@ -183,7 +183,7 @@ async function startPhotoreal() {
   hud.toast("rain", "Loading Photoreal. The replay carries on meanwhile.");
   try {
     const { enablePhotoreal } = await import("./js/photoreal/index.js");
-    const ready = await enablePhotoreal({ ...world, signal: load.signal });
+    const ready = await enablePhotoreal({ ...world, signal: load.signal, wake });
     if (load.signal.aborted) ready.dispose();
     else photo = ready;
     wake();
@@ -407,6 +407,11 @@ window.viewer = {
   stops: D.stops,
   scene: view?.scene,
   renderer: view?.renderer,
+  get composer() {
+    return view?.composer;
+  },
+  draw: () => view?.render(),
+  photorealHold: (n) => photo?.hold(n),
   camera: view?.camera,
   controls: cam?.controls,
   setQuality(name) { wake(); applyQuality(name); },

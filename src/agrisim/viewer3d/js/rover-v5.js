@@ -2,6 +2,7 @@
 // Reparenting with attach() preserves the artist's world transforms at rest.
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { D } from "../rover-v5.mjs";
 import { poseAssembly } from "./rover.js";
 
@@ -11,6 +12,32 @@ function joint(parent, name, x = 0, y = 0, z = 0) {
   node.position.set(x / 1000, y / 1000, z / 1000);
   parent.add(node);
   return node;
+}
+
+/** One mesh per material in a moving group: 260 parts would cost 260 draws in every pass. */
+function merge(group) {
+  group.updateMatrixWorld(true);
+  const home = group.matrixWorld.clone().invert();
+  const byMaterial = new Map();
+  for (const node of group.children.filter((c) => c.userData.merge)) {
+    node.traverse((part) => {
+      if (!part.isMesh) return;
+      const geometry = part.geometry.index ? part.geometry.toNonIndexed() : part.geometry.clone();
+      for (const name of Object.keys(geometry.attributes)) {
+        if (name !== "position" && name !== "normal") geometry.deleteAttribute(name); // the model has no maps
+      }
+      geometry.applyMatrix4(part.matrixWorld.clone().premultiply(home));
+      if (!byMaterial.has(part.material)) byMaterial.set(part.material, []);
+      byMaterial.get(part.material).push(geometry);
+      part.geometry.dispose();
+    });
+    group.remove(node);
+  }
+  for (const [material, list] of byMaterial) {
+    const mesh = new THREE.Mesh(mergeGeometries(list), material);
+    mesh.castShadow = mesh.receiveShadow = true;
+    group.add(mesh);
+  }
 }
 
 export async function buildV5(view) {
@@ -52,13 +79,12 @@ export async function buildV5(view) {
     else if (/^(carriage|probe head|probe needle)\b/.test(label)) target = probe;
     else if (label === "lift stage") target = middle;
     else if (label === "wiper cartridge") target = cartridge;
-    node.traverse(part => {
-      if (part.isMesh) part.castShadow = part.receiveShadow = true;
-    });
+    node.userData.merge = true;
     target.attach(node);
   }
   if ([probe, middle, cartridge, diff, ...wheels].some(g => !g.children.length)) {
     throw new Error("Missing moving part in the V5 assembly.");
   }
+  for (const group of [root, probe, middle, cartridge, diff, beams.left, beams.right, ...wheels]) merge(group);
   return poseAssembly({ root, beams, diff, wheels, probe, cartridge, middle });
 }

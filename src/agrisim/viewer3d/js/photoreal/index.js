@@ -3,13 +3,38 @@
 //
 // It changes how the replay is drawn and nothing else: moisture, rain and drip come from the same
 // survey data as in High, and no reading, map, time or path is written.
+import * as THREE from "three";
+import { tomatoFruitGeometry } from "../plants.js";
+import { createDetail } from "./detail.js";
 import { createMirror, createStill } from "./light.js";
-import { loadSoil, soilMaterial, soilProfile } from "./soil.js";
+import { loadMaps } from "./maps.js";
+import { soilMaterial, soilProfile } from "./soil.js";
 import { dress } from "./surfaces.js";
 import { createSuspension } from "./suspension.js";
 
-const SLOW = 40; // ms per frame above which the picture is drawn smaller while playing
-const SCALES = [1, 0.75, 0.55];
+// While playing, the picture is drawn just small enough to keep this pace. A paused one is full size.
+// It aims for a steady 60 a second: a pace in between makes a 60 Hz screen alternate and looks uneven.
+const SLOW = 20; // ms per frame
+const QUICK = 17.3;
+const SIZES = [[1, 4], [0.85, 4], [0.8, 2], [0.7, 2], [0.62, 0], [0.5, 0]]; // share of full size, samples per pixel
+
+const SIZE_KEY = "agrisim.photorealSize";
+function rememberedSize() {
+  try {
+    const n = Number.parseInt(localStorage.getItem(SIZE_KEY), 10);
+    if (n >= 0 && n < SIZES.length) return n;
+  } catch {
+    // blocked storage: start from the middle each time
+  }
+  return 3;
+}
+function rememberSize(n) {
+  try {
+    localStorage.setItem(SIZE_KEY, String(n));
+  } catch {
+    // see above
+  }
+}
 
 function plan(renderer) {
   const { maxTextures, maxTextureSize } = renderer.capabilities;
@@ -21,11 +46,46 @@ function plan(renderer) {
     : { size: 2048, steps: 16, still: floats ? 32 : 0 };
 }
 
-export async function enablePhotoreal({ view, D, field, plants, rover, cam, signal }) {
+/**
+ * Compile every shader in the background while the old preset keeps playing. Otherwise the first
+ * Photoreal frame, and later the first flag or rain drop, would freeze the picture for seconds.
+ */
+async function compileAhead({ renderer, scene, camera }, ground, soil, swaps) {
+  const models = new THREE.Group();
+  models.add(new THREE.Mesh(ground.geometry, soil));
+  for (const { mesh, material } of swaps) {
+    if (!mesh.isInstancedMesh) {
+      models.add(new THREE.Mesh(mesh.geometry, material));
+      continue;
+    }
+    const one = new THREE.InstancedMesh(mesh.geometry, material, 1);
+    if (mesh.instanceColor) one.setColorAt(0, new THREE.Color(1, 1, 1));
+    models.add(one);
+  }
+  // Shaders differ between the screen and a texture, and the scene is drawn into a texture.
+  const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
+  const into = (work) => {
+    const before = renderer.getRenderTarget();
+    renderer.setRenderTarget(target);
+    try {
+      return work();
+    } finally {
+      renderer.setRenderTarget(before);
+    }
+  };
+  try {
+    await Promise.all([into(() => renderer.compileAsync(models, camera, scene)), into(() => renderer.compileAsync(scene, camera))]);
+  } finally {
+    for (const model of models.children) if (model.isInstancedMesh) model.dispose();
+    target.dispose();
+  }
+}
+
+export async function enablePhotoreal({ view, D, field, plants, rover, cam, signal, wake }) {
   const { renderer, scene } = view;
   const budget = plan(renderer);
   const profile = soilProfile(D.S);
-  const scans = await loadSoil(renderer, { size: budget.size, signal });
+  const scans = await loadMaps(renderer, { size: budget.size, signal });
   signal.throwIfAborted();
 
   let shaderError = null;
@@ -37,20 +97,50 @@ export async function enablePhotoreal({ view, D, field, plants, rover, cam, sign
   const plainGround = field.ground.material;
   const soil = soilMaterial(plainGround, scans, profile, budget);
   const finish = dress({ rover: rover.root, leaves: plants[0], profile, weathered: rover.weathered });
+  try {
+    await compileAhead(view, field.ground, soil.material, finish.swaps);
+    signal.throwIfAborted();
+  } catch (err) {
+    renderer.debug.onShaderError = report;
+    finish.undo();
+    soil.material.dispose();
+    scans.dispose();
+    throw err;
+  }
+  finish.apply();
   // Only what stands above the water is worth mirroring.
   const above = new Set([rover.root, ...plants]);
   const mirror = createMirror(view, scene.children.filter((o) => !o.isLight && !above.has(o) && o.renderOrder !== -1));
+  const fruits = plants[3].geometry;
+  const detail = createDetail({ scene, ground: field.ground, material: soil.material, simpler: new Map([[fruits, tomatoFruitGeometry(7)]]) });
   const still = budget.still ? createStill(view, budget.still) : null;
   const tyres = createSuspension(D);
-  field.ground.material = soil.material;
   soil.uniforms.uPhMirror.value = mirror.texture;
   soil.uniforms.uPhMirrorMat.value = mirror.matrix;
   view.setQuality("photoreal");
 
+  const ao = view.composer.passes.find((pass) => pass.updateGtaoMaterial);
+  const eye = new THREE.Vector3();
+  let fresh = false;
+  let detailed = false; // the full-resolution soil is in use
+  // High-resolution soil replaces the preview when it is ready. If it fails, the preview stays.
+  scans.detail((full) => {
+    soil.uniforms.uPhColour.value = full.colour;
+    soil.uniforms.uPhNormal.value = full.normal;
+    soil.uniforms.uPhArh.value = full.arh;
+    soil.uniforms.uPhBroad.value = full.broad;
+    fresh = detailed = true;
+    wake();
+  }).catch((err) => console.warn("Photoreal keeps its preview soil", err));
+
   let level = null;
-  let scale = 0;
-  let slow = 0;
-  let quick = 0;
+  let checked = false;
+  let held = false;
+  let scale = rememberedSize();
+  let pace = 0; // smoothed frame time
+  let mirrored = false;
+  let since = 0; // frames since the size changed
+  let patience = 90; // frames of good pace before trying a larger picture, longer after each failure
   let frames = 0;
   let paused = true; // so that at least one frame is drawn, however slow the first ones are
   const u = soil.uniforms;
@@ -83,8 +173,13 @@ export async function enablePhotoreal({ view, D, field, plants, rover, cam, sign
     get busy() {
       return paused && !!still && !still.done;
     },
+    /** Keep one picture size, for measurements. */
+    hold(n) {
+      held = n != null;
+      if (held) scale = n;
+    },
     get stats() {
-      return { samples: still?.count ?? 0, wanted: budget.still, scale: SCALES[scale], size: budget.size, mirror: u.uPhMirrorOn.value > 0 };
+      return { samples: still?.count ?? 0, wanted: budget.still, scale: SIZES[scale][0], size: budget.size, detailed, mirror: u.uPhMirrorOn.value > 0 };
     },
     frame({ here, rain, vwc, calm, changed, playing, ms }) {
       paused = calm;
@@ -92,34 +187,55 @@ export async function enablePhotoreal({ view, D, field, plants, rover, cam, sign
       if (rover.root.visible) u.uPhRover.value.set(here.x, here.y, Math.cos(here.th), Math.sin(here.th));
       else u.uPhRover.value.set(1e4, 1e4, 1, 0);
       const f = finish.uniforms;
+      const { fl, fr, rl, rr } = tyres.squash;
+      f.uPhSquash.value.set(fl, fr, rl, rr).divideScalar(1000);
+      f.uPhRoverAt.value.set(here.x, here.y, Math.cos(here.th), Math.sin(here.th));
       f.uPhGround.value = rover.root.position.y;
       f.uPhRain.value = rain.wetness;
       f.uPhDamp.value = Math.min(1, Math.max(0, (vwc - 0.15) / 0.24 + rain.wetness * 0.45));
       f.uPhDust.value = Math.min(1, 0.3 + here.dist / 90);
 
-      // Keep the replay moving on slower chips; a paused picture is always full size.
-      if (playing && ms < 500) {
-        slow = ms > SLOW ? slow + 1 : 0;
-        quick = ms < SLOW / 2 ? quick + 1 : 0;
-        if (slow > 12 && scale < SCALES.length - 1) [scale, slow] = [scale + 1, 0];
-        else if (quick > 240 && scale > 0) [scale, quick] = [scale - 1, 0];
+      if (playing && ms < 500 && !held) {
+        since++;
+        if (since > 3) pace = since === 4 ? ms : pace + (ms - pace) * 0.18; // the first frames at a new size are not typical
+        if (since > 12 && pace > SLOW && scale < SIZES.length - 1) {
+          if (since < 300) patience = Math.max(3600, patience * 2); // the larger size did not hold: leave it for a minute
+          // Far too slow: go straight to a size that should fit instead of stuttering through each one.
+          scale = Math.min(SIZES.length - 1, scale + (pace > SLOW * 2 ? 3 : pace > SLOW * 1.4 ? 2 : 1));
+          since = 0;
+          rememberSize(scale);
+        } else if (since > patience && pace < QUICK && scale > 0) {
+          scale--;
+          since = 0;
+          rememberSize(scale);
+        }
       }
-      view.setScale(playing ? SCALES[scale] : 1);
+      view.setScale(...(playing ? SIZES[scale] : SIZES[0]));
+      // Moving pictures take fewer relief steps and leave out screen-space shade, which costs a whole
+      // extra pass: phContact() in the soil shader already shades the ground under the rover.
+      u.uPhSteps.value = calm ? budget.steps : Math.ceil(budget.steps * 0.4);
+      u.uPhShade.value = calm ? 5 : 2;
+      ao.enabled = calm;
+      detail.update(eye.setFromMatrixPosition(view.camera.matrixWorld), calm);
 
-      if (!calm || changed) still?.reset();
+      if (!calm || changed || fresh) still?.reset();
+      fresh = false;
       const settled = calm && still?.count > 0;
       let risky = ++frames <= 4; // new textures or targets may not fit in graphics memory
       if (!settled) {
         const wet = Math.max(rain.wetness, rain.ponding, field.soilUniforms.uDripWet.value) > 0.03 || vwc > 0.32;
         const on = wet && view.sun.shadow.map ? 1 : 0;
-        risky ||= on > u.uPhMirrorOn.value;
+        risky ||= on > 0 && !mirrored; // once: asking the card for errors stalls it
+        mirrored ||= on > 0;
         u.uPhMirrorOn.value = on;
-        if (u.uPhMirrorOn.value) mirror.render(waterLevel(calm));
+        // Every third frame is enough: the mirror is looked up with the view it was drawn from.
+        if (on && (calm || frames % 3 === 0 || risky)) mirror.render(waterLevel(calm), calm ? 0.5 : 0.4);
       }
       u.uPhSeed.value = calm && still ? still.count : 0;
       if (calm && still && view.sun.shadow.map) { // without shadows yet, draw one plain frame first
         if (!still.done) still.add(compose);
-        risky ||= still.count === 1;
+        risky ||= still.count === 1 && !checked;
+        checked ||= still.count === 1;
       } else view.render();
 
       if (shaderError) throw new Error(`a shader did not compile: ${shaderError.trim().split("\n")[0]}`);
@@ -130,8 +246,9 @@ export async function enablePhotoreal({ view, D, field, plants, rover, cam, sign
       renderer.debug.onShaderError = report;
       renderer.setRenderTarget(null); // a render that threw may have left these changed
       renderer.autoClear = true;
-      field.ground.material = plainGround;
+      detail.undo();
       finish.undo();
+      ao.enabled = true;
       view.setScale(1);
       soil.material.dispose();
       scans.dispose();

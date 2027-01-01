@@ -2,7 +2,7 @@
 
 V4 with a low probe lift and a closed body: 439 mm tall instead of 684 mm, 33.5 kg, with the same 100 mm probe depth. The lift folds up inside the body in two stages, under one curved white cover. [DESIGN.md](DESIGN.md) says what changed, why, and what must be proven first.
 
-**Status:** a design only. Nothing has been bought or built, and it has no firmware. [rover-v3](../rover-v3/README.md) is still the production-intent design that the simulator mirrors.
+**Status:** a design only. Nothing has been bought or built, and it has no firmware. [rover-v3](../rover-v3/README.md) is still the production-intent design. The simulator's 3D replay shows V5, from a copy of `blender/agrirover_v5.glb` in `src/agrisim/viewer3d/`: copy it again after a rebuild.
 
 ![Side](pictures/side.png)
 

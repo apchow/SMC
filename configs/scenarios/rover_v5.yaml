@@ -1,0 +1,12 @@
+# AgriRover V5 footprint and probe-stop time (hardware/rover-v5/DESIGN.md, a design not yet built).
+extends: ../demo.yaml
+
+rover:
+  width: 0.392              # 336 mm track + 56 mm tyre
+  length: 0.597             # rear bumper -290 mm to front scan bar +307 mm
+  max_speed: 0.5            # PLACEHOLDER: calibrate on soft tilled loam
+  max_yaw_rate: 0.8         # PLACEHOLDER: calibrate
+  safety_margin: 0.05
+
+probe:
+  insertion_time_s: 26.7    # hardware/rover-v5/model/check.mjs, time per probe stop

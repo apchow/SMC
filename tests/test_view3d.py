@@ -40,6 +40,9 @@ def test_server_serves_viewer_and_scene(cfg: SimConfig, tmp_path: Path) -> None:
     try:
         with urllib.request.urlopen(base + "/") as r:
             assert "Soil-moisture survey" in r.read().decode("utf-8")
+        with urllib.request.urlopen(f"{base}/rover-v5.glb") as r:
+            assert r.headers["Content-Type"] == "model/gltf-binary"
+            assert r.read(4) == b"glTF"
         for path in ("/app.js", "/rover-model.mjs", "/vendor/three.module.js"):
             with urllib.request.urlopen(base + path) as r:
                 assert r.headers["Content-Type"] == "text/javascript"  # module scripts need it
@@ -58,6 +61,23 @@ def test_viewer_rover_model_is_the_hardware_model() -> None:
     assert copy == (REPO / "hardware" / "rover-v3" / "model.mjs").read_bytes(), (
         "copy hardware/rover-v3/model.mjs to src/agrisim/viewer3d/rover-model.mjs"
     )
+
+
+def test_replay_shows_the_v5_rover() -> None:
+    hardware = REPO / "hardware"
+    assert (VIEWER / "rover-v5.glb").read_bytes() == (
+        hardware / "rover-v5" / "blender" / "agrirover_v5.glb"
+    ).read_bytes(), "copy the rebuilt agrirover_v5.glb to src/agrisim/viewer3d/rover-v5.glb"
+    # The replay moves V5 with V3's motion model, so the points that move must stay the same.
+    v3 = (hardware / "rover-v3" / "model.mjs").read_text(encoding="utf-8")
+    v5 = (hardware / "rover-v5" / "model" / "model.mjs").read_text(encoding="utf-8")
+    assert "wheel: { r: 108, w: 56, base: 340, track: 336" in v3
+    assert "wheel: { r: 108, w: 56, x: 170, y: 168" in v5
+    assert "pivot: { z: 215, r: 15" in v3
+    assert "pivot: { z: 215, r: 15" in v5
+    assert "bar: { x: 120, z: 215" in v5
+    assert "tip0: 202" in v3
+    assert "probe: { tip: 202" in v5
 
 
 def test_view_needs_a_scene(tmp_path: Path) -> None:

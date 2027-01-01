@@ -226,6 +226,7 @@ class _Handler(SimpleHTTPRequestHandler):
             ".js": "text/javascript",
             ".mjs": "text/javascript",
             ".json": "application/json",
+            ".glb": "model/gltf-binary",
             ".css": "text/css",
             ".txt": "text/plain",
             ".jpg": "image/jpeg",

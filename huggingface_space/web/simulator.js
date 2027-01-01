@@ -9,6 +9,7 @@ const names = {
   'scenarios/cookfarm_fit.yaml': 'Cook Farm soil',
   'scenarios/monsoon_shower.yaml': 'Monsoon shower',
   'scenarios/rover_v2.yaml': 'Rover v2',
+  'scenarios/rover_v5.yaml': 'Rover v5',
   'scenarios/rover_v3.yaml': 'Rover v3',
 };
 const hints = {
@@ -125,7 +126,9 @@ $('survey').onsubmit = async event => {
       $('job').textContent = state.state === 'queued' ? 'Waiting for the current survey to finish…' : 'Building the moisture maps for seed ' + state.seed + '…';
     } while (['running','queued'].includes(state.state));
     if (state.state === 'error') throw new Error(state.error);
-    display(await api('/api/run?id=' + encodeURIComponent(state.run)), true);
+    const run = await api('/api/run?id=' + encodeURIComponent(state.run));
+    SurveyHistory.save(run);
+    display(run, true);
     if (compact.matches) $('settings').open = false;
   } catch (e) {
     error('Could not load the new survey. ' + e.message);
@@ -148,7 +151,7 @@ async function init() {
   for (const [key, label] of Object.entries(names)) $('field').add(new Option(label, key));
   api('/api/rules').then(showRules).catch(e => error('Targets unavailable. ' + e.message));
   try {
-    const {runs, fields, busy} = await api('/api/runs');
+    const {runs, fields, busy} = SurveyHistory.apply(await api('/api/runs'));
     for (const option of [...$('field').options]) if (!fields.includes(option.value)) option.remove();
     for (const key of fields) {
       if (![...$('field').options].some(o => o.value === key)) {

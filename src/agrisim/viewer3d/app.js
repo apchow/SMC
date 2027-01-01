@@ -1,5 +1,5 @@
 // 3D replay of one agrisim survey. Everything shown comes from scene.json (written by
-// `agrisim run --view`); the rover is built from rover-model.mjs, the hardware design's model.
+// `agrisim run --view`); the rover is AgriRover V5's own 3D model, rover-v5.glb.
 // This file wires the modules in js/ together and runs the frame loop.
 import { createCamera } from "./js/camera.js";
 import { loadSurvey } from "./js/data.js";
@@ -87,8 +87,8 @@ async function buildScene() {
     const particles = createParticles(view, D, wind, { low });
     return { wind, tracks, field, scatter, layers, rain, particles };
   });
-  const { rover, marks } = await stage("rover", () => ({
-    rover: buildRover(view),
+  const { rover, marks } = await stage("rover", async () => ({
+    rover: await buildRover(view),
     marks: buildMarkers(view, D, wind),
   }));
   marks.colour(moistureColour);

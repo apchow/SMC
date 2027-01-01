@@ -21,6 +21,12 @@
 
 <br>
 
+[![AgriRover V5: a low four-wheel rover with a curved white cover, slanted vents and an emergency stop on top, on tilled soil](hardware/rover-v5/pictures/front.png)](hardware/rover-v5/README.md)
+
+<sub><a href="hardware/rover-v5/README.md">AgriRover V5</a>, the newest rover design: <code>439 mm</code> tall, <code>33.5 kg</code>, probes <code>100 mm</code> deep. A Blender render of a design on paper; no rover has been built.</sub>
+
+<br>
+
 [![Live Simulator running on Hugging Face Spaces: AgriRover V3 probing between staked tomato rows with live telemetry, moisture map, and per-zone irrigation summary](docs/img/space-simulator.jpg)](https://huggingface.co/spaces/Auenchanters/SMC)
 
 <sub>Live Simulator running at <a href="https://huggingface.co/spaces/Auenchanters/SMC">huggingface.co/spaces/Auenchanters/SMC</a>: AgriRover V3 running <code>planned_survey</code> between staked tomato rows, with live telemetry, kriging moisture map, verdict rules, and per-zone irrigation plan (<code>6/15 zones · 2170.8 L</code>). Soil parameters are placeholders until calibrated.</sub>
@@ -51,7 +57,7 @@
 - [Production CLI tools](#production-cli-tools)
 - [Data sourcing and real-world testing](#data-sourcing-and-real-world-testing)
 - [AgriRover V5 engineering review](#agrirover-v5-engineering-review)
-- [Hardware: AgriRover V3](#hardware-agrirover-v3)
+- [Hardware: AgriRover](#hardware-agrirover)
 - [How we compare and honest limits](#how-we-compare-and-honest-limits)
 - [What a run produces](#what-a-run-produces)
 - [Testing](#testing)
@@ -287,7 +293,15 @@ Select **Rover v5** in Simulator or use `configs/scenarios/rover_v5.yaml`. The V
 
 Run `uv run --frozen python hardware/rover-v5/validation/study.py` with Node available, then open `output/engineering/V5-lab.html` to compare plate bending, traction, fan loss and bumps. Read the [results and physical test plan](docs/ROVER_DURABILITY.md) and [current competitor and solver review](docs/ROVER_LANDSCAPE.md) before selecting parts. The simulated design still needs bench and field verification.
 
-## Hardware: AgriRover V3
+## Hardware: AgriRover
+
+### V5: the newest design
+
+[![AgriRover V5 from the side](hardware/rover-v5/pictures/side.png)](hardware/rover-v5/README.md)
+
+[hardware/rover-v5/](hardware/rover-v5/README.md) folds the tall probe lift into a closed body: `439 mm` tall instead of `672 mm` for V3, `33.5 kg`, with the same `100 mm` probe depth. Clash, weight, tipping, heat and lift checks run in CI. It is a design on paper, and [DESIGN.md](hardware/rover-v5/DESIGN.md) section 5 lists what to prove before building. The Simulator and the 3D replay still show V3.
+
+### V3: the production-intent design
 
 Production-intent mechanical, electrical, thermal, and hydraulic design lives in [hardware/rover-v3/](hardware/rover-v3/DESIGN.md) (superseding the `rover-v2` and `rover-v1` concepts). Its parametric `model.mjs` is the single source of truth: drawings, `CALCULATIONS.md`, `bom.csv`, 3-sheet blueprints, 45 automated checks, and the 3D replay's rover (`src/agrisim/viewer3d/rover-model.mjs`) are all generated and verified from it in CI.
 
@@ -438,6 +452,7 @@ src/agrisim/
 huggingface_space/  live two-page Simulator & Console app (gr.Server + web/ HTML/CSS/JS)
 configs/            demo.yaml, verdict_rules.yaml, and scenarios/*.yaml
 benchmarks/         agribench protocol (README.md), solution.yaml, and frozen v1/ suite
+hardware/rover-v5/  newest AgriRover design (model.mjs, clash, heat and lift checks, Blender model, pictures)
 hardware/rover-v3/  production-intent AgriRover V3 (model.mjs, calc, bom.csv, drawings, blueprints, 45-check audit, S0_BENCH_PROTOCOL.md)
 tests/              258 pytest tests across all modules
 scripts/            make_media.py, deploy_huggingface_space.py, calibrate_cookfarm.py, soil_timelapse.py, demo_video/, check_licenses.ps1
@@ -454,6 +469,7 @@ Key documents:
 - [HANDOVER.md](HANDOVER.md): step-by-step verification checklist, expected numbers, and open items.
 - [docs/PRODUCTION_PLAN.md](docs/PRODUCTION_PLAN.md) and [docs/FUTURE_SCOPE.md](docs/FUTURE_SCOPE.md): production build order and research roadmap.
 - [docs/CALIBRATION.md](docs/CALIBRATION.md): physical soil model and Cook Agronomy Farm validation.
+- [hardware/rover-v5/DESIGN.md](hardware/rover-v5/DESIGN.md): AgriRover V5, what changed and what to prove before building.
 - [hardware/rover-v3/DESIGN.md](hardware/rover-v3/DESIGN.md) and [S0_BENCH_PROTOCOL.md](hardware/rover-v3/S0_BENCH_PROTOCOL.md): AgriRover V3 engineering and pre-fabrication gates.
 - [context.md](context.md), [EXECPLAN.md](EXECPLAN.md), [research.md](research.md), and [CLAUDE.md](CLAUDE.md): verified context, decision log, literature survey, and repository rules.
 

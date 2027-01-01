@@ -13,10 +13,12 @@ Built on `c5c93f29c73328c7a3c3b9d431bf4f96a4d5750b`.
 | Soil | `soil.js` | Scans at their measured size, clod relief with sun-traced shade, a dry colour per soil, a wetting curve that levels off, shade under tyres and body |
 | Water | `soil.js`, `light.js` | Puddles mirror the plants, rover and sky. The mirror is drawn only when the ground is wet |
 | Rover and plants | `surfaces.js` | Dust, mud, rain beads and a water film on V5. Smooth leaf edges, light from the soil, shade inside the canopy |
-| Suspension | `suspension.js` | Each tyre follows its contact patch through a damped spring stepped at 120 Hz in simulated time |
+| Suspension | `suspension.js`, `surfaces.js` | Each tyre follows its contact patch through a damped spring stepped at 120 Hz in simulated time. It flattens and bulges under load, and sinks fully only when it stands |
 | Paused picture | `light.js` | Averages 32 slightly shifted renders, which smooths edges and softens shadows |
+| Maps | `maps.js`, `maps-worker.js` | Small previews first, full detail after |
+| Pace | `detail.js`, `index.js` | Draws the field in 5 m cells, only where the camera or shadow sees it, with fewer and simpler pieces far away |
 
-`index.js` loads these parts, swaps them in and puts the originals back.
+`index.js` loads these parts, compiles their shaders in the background, swaps them in and puts the originals back.
 
 `soil.js` rewrites parts of the shader that `terrain.js` builds, so moisture, tracks, puddles and map overlays keep one definition. If `terrain.js` changes one of those parts, `tests/test_photoreal.py` fails and the viewer falls back to the last preset.
 
@@ -24,23 +26,24 @@ Built on `c5c93f29c73328c7a3c3b9d431bf4f96a4d5750b`.
 
 | File | Change |
 |---|---|
-| `app.js` | Loads, runs and drops the preset, falls back on errors, and exposes `viewer.renderer` and `viewer.photoreal` to tests |
+| `app.js` | Loads, runs and drops the preset, falls back on errors, and exposes a few test hooks on `window.viewer`. `?prefer=photoreal` sets the first choice for a visitor who has made none |
 | `index.html` | The Photoreal choice, a short explanation and a line for the fallback reason |
-| `js/render.js` | A `photoreal` entry, `setScale()` and `composer` |
+| `js/render.js` | A `photoreal` entry, `setScale()`, `composer`, and light sharpening that runs only when the picture is drawn smaller |
 | `js/rover.js` | `pose()` accepts tyre heights, and the rover says whether it weathers itself |
+| `js/rover-v5.js` | Merges V5's 260 parts into one mesh per material and moving group. Every preset gains: 334 draw calls a frame in High instead of 1,178 |
 | `js/field.js` | Returns the ground mesh |
 
 ## Fallbacks
 
-The last preset stays on screen while Photoreal loads. A missing map, a shader that does not compile, full graphics memory, fewer than 16 texture units or a lost graphics context all bring that preset back and say why. It also becomes the remembered choice, so a reload does not try Photoreal again. The survey, time, camera and map are kept.
+The last preset stays on screen while Photoreal loads its 512-pixel previews (0.3 MB). `maps.js` then fetches the full maps, decodes them in a worker and uploads one texture at a time between frames, and the previews stay in use if that fails. A missing map, a shader that does not compile, full graphics memory, fewer than 16 texture units or a lost graphics context all bring that preset back and say why. It also becomes the remembered choice, so a reload does not try Photoreal again. The survey, time, camera and map are kept.
 
-While playing, the picture is drawn at 75% and then 55% size if frames take over 40 ms, and grows back once they take under 20 ms. Viewers up to 835 pixels wide, and devices that report 4 GB of memory or less, get 1024-pixel maps, fewer relief steps and 8 renders per paused picture.
+While playing, the picture is drawn just small enough to hold 60 frames a second, down to half size, and sharpened. The size that worked is remembered. Screen-space shade is left out while moving, because it costs a whole extra pass. A paused picture is always full size with everything on. Viewers up to 835 pixels wide, and devices that report 4 GB of memory or less, get 1024-pixel maps, fewer relief steps and 8 renders per paused picture.
 
 ## Limits and estimates
 
 - **Soil colours are illustrative.** They follow the Munsell names of each soil order. Nobody has measured these fields.
 - **Wetness is a visual model.** Darkening is exponential with a plateau, after [Lobell and Asner (2002)](https://acsess.onlinelibrary.wiley.com/doi/10.2136/sssaj2002.7220). The constants are tuned by eye. Display colour is no measure of water content.
-- **Suspension, sinkage and dirt are visual estimates.** Tyre squash is not modelled. Measured force and rut depth are still needed.
+- **Suspension, sinkage and dirt are visual estimates.** Squash is 4 mm under an even load and at most 12 mm, by eye. Shadows use the round tyre. Measured force and rut depth are still needed.
 - **The soil is recognised by its moisture limits.** `scene.json` does not name the soil. Adding the soil file's name to `scene_dict()` in `view3d.py` would be safer. An unknown pair of limits is drawn as the demo loam.
 - **Water is mirrored at one level**, the low ground near the camera target, so far puddles are slightly off.
 - **V1 to V3 rovers keep their own weathering.** In `rover.js`, `attachWeathering()` sets no `customProgramCacheKey`, so materials that differ only in its options can share one shader. This is an existing fault, left for the owner.
@@ -53,14 +56,18 @@ Intel UHD Graphics (integrated, 13th Gen Core i5-13420H, 16 GB), headless Chrome
 
 | Survey | Preset | Ready (s) | Data read (MB) | Median frame (ms) | p95 (ms) | Picture scale | Textures |
 |---|---|---|---|---|---|---|---|
-| v5 | high | 14.0 | 17.7 | 150 | 217 | 1 | 34 |
-| v5 | photoreal | 11.6 | 22.7 | 100 | 117 | 0.55 | 40 |
-| monsoon | high | 5.6 | 18.0 | 151 | 217 | 1 | 39 |
-| monsoon | photoreal | 6.0 | 22.9 | 101 | 117 | 0.55 | 46 |
+| v5 | high | 13.1 | 17.8 | 133 | 150 | 1 | 34 |
+| v5 | photoreal | 7.6 | 18.1 | 17 | 34 | 0.5 | 36 |
+| monsoon | high | 14.4 | 18.0 | 133 | 150 | 1 | 39 |
+| monsoon | photoreal | 18.9 | 18.4 | 33 | 34 | 0.5 | 42 |
 
-**The 30 fps target at 1080p is not met on this laptop.** High does not meet it either. Photoreal is faster here only because it draws fewer pixels while playing. It has not been measured on a dedicated graphics card or a real phone. The first row includes a cold start of the browser.
+**The 30 fps target at 1080p is met on this integrated chip**: about 60 a second on a dry field and a steady 30 in heavy rain. High does not meet it. The moving picture is drawn at half size here; faster chips get a larger one. Ready times above 10 s include a cold start of the browser. Other programs were using the same chip, so single runs vary. It has not been measured on a dedicated graphics card or a real phone.
 
-By calculation, the Photoreal maps take about 106 MB of graphics memory with mipmaps, or 39 MB at 1024 pixels. The mirror and the paused picture come on top.
+What made the difference, per frame of the V5 survey: 17.4 million triangles became about 1.5 million, because the original draws every leaf, tomato and clod of the whole field up to three times. By GPU timer, a Photoreal frame at 70% size took 20 to 23 ms.
+
+By calculation, the Photoreal maps take about 106 MB of graphics memory with mipmaps, or 39 MB at 1024 pixels. The previews add about 10 MB until the full maps replace them. The mirror and the paused picture come on top.
+
+**KTX2 was considered and not used.** It would cut that memory, but the repository has no KTX2 encoder or transcoder, and the transcoder would be a new WebAssembly dependency to review and host. The maps are therefore uncompressed on the graphics card, at the cost above.
 
 ## Checks
 
@@ -84,9 +91,8 @@ Results on 1 January 2027, on the laptop above:
 
 | Check | Result |
 |---|---|
-| `tests/photoreal/check.mjs` | 10 of 10 pass: no Photoreal request in High, ten switches with the place kept and no texture left behind, still restarts after a seek, missing map, Auto after Photoreal, start from Low on a wet field, no float filtering, 15 texture units, lost and restored context, small low-memory screen |
-| `tests/test_photoreal.py` | 6 pass |
-| Rest of the Python suite | 436 pass. Run before the last fixes to the viewer's JavaScript, which it does not execute |
+| `tests/photoreal/check.mjs` | 12 of 12 pass: no Photoreal request in High, preview then detail, a failed detail map, cells that restore the original scene, ten switches with the place kept and no texture left behind, still restarts after a seek, missing map, Auto after Photoreal, start from Low on a wet field, no float filtering, 15 texture units, lost and restored context, small low-memory screen |
+| Full Python suite, with `tests/test_photoreal.py` | 442 pass |
 | ruff, mypy (Windows and Linux), licence gate, `agrisim doctor` | Pass |
 | Wheel | Holds every Photoreal file |
 | Clean staged copy of the Space, Gradio 6.32.0 | Photoreal loads under the Space's security headers with no console error |
@@ -96,7 +102,7 @@ The small-screen check is an emulation in desktop Chrome, not a phone.
 
 ## Matched pictures
 
-Ten views were captured at 3840 x 2160 in High and Photoreal, with the same survey, time, camera, weather and exposure: `tyre`, `dry`, `probe`, `kolar`, `black`, `rain`, `after`, `drip`, `field` and `map`, each saved as `<view>-high.jpg` and `<view>-photoreal.jpg`. They are kept on the machine that made them and are not committed. In the `map` view, the overlay's hue moved by a median of 2.8 degrees (90th percentile 11.2) between the two presets.
+Ten views were captured at 3840 x 2160 in High and Photoreal, before the speed work, with the same survey, time, camera, weather and exposure: `tyre`, `dry`, `probe`, `kolar`, `black`, `rain`, `after`, `drip`, `field` and `map`, each saved as `<view>-high.jpg` and `<view>-photoreal.jpg`. They are kept on the machine that made them and are not committed. In the `map` view, the overlay's hue moved by a median of 2.8 degrees (90th percentile 11.2) between the two presets.
 
 ## Soil scans
 
@@ -119,6 +125,13 @@ Packed maps in `src/agrisim/viewer3d/photoreal/soil/`:
 | `brown_mud_normal.webp` | 2048, OpenGL normal | brown_mud, nor_gl | 1.05 MB | `75231e028028d954ca532474c87c1c2b61776ca0e0f98666bf15b4199755e127` |
 | `brown_mud_arh.webp` | 1024, AO / roughness / height | brown_mud, arm and disp | 0.25 MB | `a5c58c7299a92063f8895ad02774844470284b68e6d3a0fe3a2d800c7d306572` |
 | `dirt_aerial_02_macro.webp` | 1024, brightness / normal x / normal y | dirt_aerial_02, diff and nor_gl | 0.25 MB | `6cfb9bcde8673a038618478e6724735d08f53cf2e78897ec63e5596fc445232e` |
+| `brown_mud_arh_preview.webp` | 512, as the full map | `brown_mud_arh.webp` | 0.05 MB | `03269f3b1c02668c49b0652a6a7c45b228cdde9c1fc79f27b2c6bdb7360e368f` |
+| `brown_mud_color_preview.webp` | 512, as the full map | `brown_mud_color.webp` | 0.05 MB | `4d69cf78d4d51acb7e5f5642a06946ec6311e75281619ff42913df9d9fdcd901` |
+| `brown_mud_normal_preview.webp` | 512, as the full map | `brown_mud_normal.webp` | 0.09 MB | `77de5c674c5de8d97b3a260aa6fdead9b17fc777a846edf37841a355a659aa64` |
+| `dirt_aerial_02_macro_preview.webp` | 512, as the full map | `dirt_aerial_02_macro.webp` | 0.03 MB | `c603b1b857ba2101c3ce3c1f5f2eafee753bf72fecd4b5073de6977664a13c41` |
+| `raked_dirt_arh_preview.webp` | 512, as the full map | `raked_dirt_arh.webp` | 0.03 MB | `5a76d4b76c5ddc741a9e87d82f52788c61bee0bd5a5b52a0e8dc85fa3479ba62` |
+| `raked_dirt_color_preview.webp` | 512, as the full map | `raked_dirt_color.webp` | 0.01 MB | `502f0ae0bc6384eb8db594c7936f0747fd6bf02b21c0ed21507720f3e8b7182a` |
+| `raked_dirt_normal_preview.webp` | 512, as the full map | `raked_dirt_normal.webp` | 0.07 MB | `5c8493b586f85675811434f4b0a130e52fc8a62b0218f38f41fae229a4f4011a` |
 
 Straw and leaves are painted out of the colour maps so that they do not repeat along every row. Heights keep only clods under about 6 cm, because the larger shapes come from `terrain.js`.
 
@@ -183,6 +196,10 @@ lum = np.clip(d / d.mean() * 128, 0, 255).astype("uint8")
 Image.fromarray(np.dstack([lum, n[..., 0], n[..., 1]])).resize((1024, 1024), Image.LANCZOS).save(
     out / "dirt_aerial_02_macro.webp", quality=88, method=6
 )
+for p in sorted(out.glob("*.webp")):  # previews, shown until the full maps arrive
+    if not p.stem.endswith("_preview"):
+        small = Image.open(p).convert("RGB").resize((512, 512), Image.LANCZOS)
+        small.save(out / f"{p.stem}_preview.webp", quality=80, method=6)
 for p in sorted(out.glob("*.webp")):
     print(
         p.name,

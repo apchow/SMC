@@ -22,8 +22,9 @@ export function createMirror(view, hide) {
   return {
     texture: target.texture,
     matrix,
-    render(level) {
-      renderer.getDrawingBufferSize(size).multiplyScalar(0.5).floor();
+    /** @param share size of the mirror picture against the screen picture */
+    render(level, share) {
+      renderer.getDrawingBufferSize(size).multiplyScalar(share).floor();
       if (target.width !== size.x || target.height !== size.y) target.setSize(Math.max(1, size.x), Math.max(1, size.y));
       from.setFromMatrixPosition(camera.matrixWorld);
       camera.getWorldDirection(look).add(from);

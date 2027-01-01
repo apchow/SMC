@@ -128,9 +128,10 @@
   <p>Keys 1 to 5 switch between the rover’s estimate, simulated truth, absolute map error, uncertainty and plain soil. Only the simulator knows the true moisture. RMSE measures the overall map error in m³/m³. The rover uses probe readings alone.</p>
   <h2>Graphics quality</h2>
   <select id="quality" aria-label="Graphics quality">
-    <option value="auto">Auto</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option>
+    <option value="auto">Auto</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="photoreal">Photoreal</option>
   </select>
-  <p class="dim">Auto adjusts to your frame rate. Soil and probe settings are simulated and need field calibration.</p>
+  <p class="dim" id="qualityNote" hidden></p>
+  <p class="dim">Photoreal downloads 5 MB of extra soil detail and needs a fast graphics card. Pause to let the picture sharpen. Auto adjusts to your frame rate and never picks it. Soil and probe settings are simulated and need field calibration.</p>
 </dialog>
 <div id="loading" role="status">
   <div>

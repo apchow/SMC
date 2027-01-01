@@ -352,8 +352,9 @@ export function poseAssembly({ root, beams, diff, wheels, probe, cartridge, envU
   const lift = new THREE.Vector3();
   return {
     root,
+    weathered: !!envUniforms,
     /** Place the rover on the ground and update live tire/chassis dust, weathering & cartridge slide. */
-    pose(here, travel, ground, { vwc = 0.22, rainWet = 0, cartridgeOpen = 0 } = {}) {
+    pose(here, travel, ground, { vwc = 0.22, rainWet = 0, cartridgeOpen = 0, tyres = null } = {}) {
       const c = Math.cos(here.th);
       const s = Math.sin(here.th);
       // Slight tire sinkage into soft wet soil matches the GPU rut displacement!
@@ -363,7 +364,7 @@ export function poseAssembly({ root, beams, diff, wheels, probe, cartridge, envU
         for (const du of [-0.04, 0, 0.04]) h = Math.max(h, ground(here.x + c * (u + du) - s * v, here.y + s * (u + du) + c * v));
         return h / MM - sinkMm;
       };
-      const r = rockerPose({ fl: tyre(HALF_BASE, HALF_TRACK), fr: tyre(HALF_BASE, -HALF_TRACK), rl: tyre(-HALF_BASE, HALF_TRACK), rr: tyre(-HALF_BASE, -HALF_TRACK) });
+      const r = rockerPose(tyres ?? { fl: tyre(HALF_BASE, HALF_TRACK), fr: tyre(HALF_BASE, -HALF_TRACK), rl: tyre(-HALF_BASE, HALF_TRACK), rr: tyre(-HALF_BASE, -HALF_TRACK) });
       root.rotation.set(r.roll, here.th, r.pitch, "YZX");
       lift.set(0, DIM.pivot.z * MM, 0).applyEuler(root.rotation);
       root.position.copy(at(here.x, here.y, (r.z + DIM.pivot.z) * MM)).sub(lift);

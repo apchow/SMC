@@ -48,6 +48,7 @@ export const QUALITY = {
   low: { label: "Low", pixelRatio: 1, shadowMap: 2048, post: false },
   medium: { label: "Medium", pixelRatio: 1.5, shadowMap: 4096, post: true, aoSamples: 8 },
   high: { label: "High", pixelRatio: 2, shadowMap: 4096, post: true, aoSamples: 16 },
+  photoreal: { label: "Photoreal", pixelRatio: 2, shadowMap: 4096, post: true, aoSamples: 24 }, // rest in photoreal/
 };
 
 /** Sun direction (in the photo's frame) and horizon colour, read from the sky's pixels. */
@@ -293,13 +294,14 @@ export async function createView(D, qualityName = "medium") {
   }
 
   let q = QUALITY[qualityName] ?? QUALITY.medium;
+  let scale = 1; // Photoreal draws smaller while playing on slow chips
   const resize = () => {
     const w = viewport.clientWidth;
     const h = viewport.clientHeight;
     if (w < 1 || h < 1) return; // hidden tab or collapsed container
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
-    const ratio = Math.min(devicePixelRatio, q.pixelRatio);
+    const ratio = Math.min(devicePixelRatio, q.pixelRatio) * scale;
     renderer.setPixelRatio(ratio);
     renderer.setSize(w, h);
     if (composer && q.post) {
@@ -403,6 +405,14 @@ export async function createView(D, qualityName = "medium") {
     sunDir,
     sun,
     setQuality,
+    setScale(value) {
+      if (value === scale) return;
+      scale = value;
+      resize();
+    },
+    get composer() {
+      return composer;
+    },
     setAtmosphere,
     skipGtao(obj) {
       if (obj) gtaoSkip.add(obj);

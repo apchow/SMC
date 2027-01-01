@@ -213,6 +213,7 @@ export function buildField(view, D, tracks, { low = false } = {}) {
   scene.add(posts);
 
   return {
+    ground,
     tintData: soil.tintData,
     tintTex: soil.tintTex,
     soilUniforms: soil.uniforms,

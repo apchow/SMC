@@ -117,7 +117,18 @@ function leafFinish(base, shared) {
     f = swap(f, "#include <common>", `#include <common>
       varying vec3 vPhWorld;
       uniform vec3 uPhDry;
+      uniform float uPhGround;
+      uniform vec4 uPhRoverAt;
       ${HASH}`);
+    f = swap(f, "#include <alphatest_fragment>", `#include <alphatest_fragment>
+      {
+        // Leaves between the camera and the rover thin out, so the rover stays in view.
+        vec3 phTo = vec3(uPhRoverAt.x, uPhGround + 0.25, -uPhRoverAt.y) - cameraPosition;
+        vec3 phLeaf = vPhWorld - cameraPosition;
+        float phAlong = dot(phLeaf, phTo) / dot(phTo, phTo);
+        // A cone as wide as the rover looks from here, so leaves off to the side stay solid.
+        if (phAlong > 0.0 && phAlong < 0.85) diffuseColor.a *= mix(0.25, 1.0, smoothstep(0.28 * phAlong, 0.45 * phAlong, length(phLeaf - phTo * phAlong)));
+      }`);
     f = swap(f, "#include <color_fragment>", `#include <color_fragment>
       // Uneven chlorophyll between and across leaflets.
       diffuseColor.rgb *= mix(vec3(0.86, 0.9, 0.8), vec3(1.1, 1.06, 1.0), 0.5 + 0.5 * sin(vPhWorld.x * 23.0) * sin(vPhWorld.y * 19.0 + vPhWorld.z * 21.0));`);

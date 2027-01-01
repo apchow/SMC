@@ -12,7 +12,7 @@ Built on `c5c93f29c73328c7a3c3b9d431bf4f96a4d5750b`.
 |---|---|---|
 | Soil | `soil.js` | Scans at their measured size, clod relief with sun-traced shade, a dry colour per soil, a wetting curve that levels off, shade under tyres and body |
 | Water | `soil.js`, `light.js` | Puddles mirror the plants, rover and sky. The mirror is drawn only when the ground is wet |
-| Rover and plants | `surfaces.js` | Dust, mud, rain beads and a water film on V5. Smooth leaf edges, light from the soil, shade inside the canopy |
+| Rover and plants | `surfaces.js` | Dust, mud, rain beads and a water film on V5. Smooth leaf edges, light from the soil, shade inside the canopy. Leaves between the camera and the rover thin out |
 | Suspension | `suspension.js`, `surfaces.js` | Each tyre follows its contact patch through a damped spring stepped at 120 Hz in simulated time. It flattens and bulges under load, and sinks fully only when it stands |
 | Paused picture | `light.js` | Averages 32 slightly shifted renders, which smooths edges and softens shadows |
 | Maps | `maps.js`, `maps-worker.js` | Small previews first, full detail after |

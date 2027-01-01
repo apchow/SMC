@@ -48,7 +48,7 @@ def test_every_three_js_part_photoreal_hooks_exists() -> None:
     used = set()
     for name in ("soil.js", "surfaces.js"):
         used |= set(re.findall(r'swap\([fv], "(#include <\w+>)"', _read(FEATURE / name)))
-    assert len(used) == 9
+    assert len(used) == 10
     three = _read(VIEWER / "vendor" / "three.module.js")
     assert [u for u in used if u not in three] == []
 

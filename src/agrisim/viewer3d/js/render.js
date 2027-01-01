@@ -309,13 +309,16 @@ export async function createView(D, qualityName = "medium") {
     if (w < 1 || h < 1) return; // hidden tab or collapsed container
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
-    const ratio = Math.min(devicePixelRatio, q.pixelRatio) * scale;
+    const full = Math.min(devicePixelRatio, q.pixelRatio);
+    // A small window never drops below half a megapixel: it would look blocky and gain little.
+    const share = Math.max(scale, Math.min(1, Math.sqrt(5e5 / (w * h * full * full))));
+    const ratio = full * share;
     renderer.setPixelRatio(ratio);
     renderer.setSize(w, h);
     if (composer && q.post) {
       composer.setPixelRatio(ratio);
       composer.setSize(w, h);
-      grade.uniforms.uSharp.value = scale < 1 ? 0.7 : 0;
+      grade.uniforms.uSharp.value = share < 1 ? 0.45 : 0;
       grade.uniforms.uTexel.value.set(1 / (w * ratio), 1 / (h * ratio));
     }
   };

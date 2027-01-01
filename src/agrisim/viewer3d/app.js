@@ -175,12 +175,12 @@ function applyQuality(name) {
   dropPhotoreal();
   view.setQuality(name);
 }
-async function startPhotoreal() {
+async function startPhotoreal({ quietly = false } = {}) {
   if (photo || photoLoad) return;
   $("qualityNote").hidden = true;
   lastPreset = Object.keys(QUALITY).find((n) => QUALITY[n] === view.quality);
   const load = (photoLoad = new AbortController());
-  hud.toast("rain", "Loading Photoreal. The replay carries on meanwhile.");
+  if (!quietly) hud.toast("rain", "Loading Photoreal. The replay carries on meanwhile.");
   try {
     const { enablePhotoreal } = await import("./js/photoreal/index.js");
     const ready = await enablePhotoreal({ ...world, signal: load.signal, wake });
@@ -371,7 +371,15 @@ if (world) {
   rover.pose(initHere, 0, D.ground, { vwc: D.moistureAt(initHere.x, initHere.y, play.t), rainWet: initRain.wetness });
   cam.jumpTo(rover.root.position);
   setLayer(4);
-  if (qualityChoice === "photoreal") startPhotoreal();
+  if (qualityChoice === "photoreal") {
+    // Starting in Photoreal: get it ready behind the loading screen instead of drawing High first,
+    // which would slow the preparation down. After 90 s the replay starts anyway and it joins later.
+    const step = document.querySelector('#loadSteps [data-step="first"]');
+    step.className = "now";
+    step.textContent = "Preparing Photoreal";
+    await Promise.race([startPhotoreal({ quietly: true }), new Promise((ok) => setTimeout(ok, 90000))]);
+    lastNow = performance.now();
+  }
 }
 document.querySelector('#loadSteps [data-step="first"]').className = "now";
 // Hooks for scripted demos, look-dev captures and tests.

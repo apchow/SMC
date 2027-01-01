@@ -143,7 +143,7 @@ function leafFinish(base, shared) {
   return material;
 }
 
-/** Make the finishes. apply() puts them on and undo() takes them off again. */
+/** Make the finishes. apply() puts them on, revert() takes them off and undo() also frees them. */
 export function dress({ rover, leaves, profile, weathered }) {
   const shared = {
     uPhDry: { value: new THREE.Vector3(...profile.dry) },
@@ -168,10 +168,10 @@ export function dress({ rover, leaves, profile, weathered }) {
   if (leaves) put(leaves, leafFinish);
   return {
     uniforms: shared,
-    swaps,
     apply: () => swaps.forEach(({ mesh, material }) => (mesh.material = material)),
+    revert: () => swaps.forEach(({ mesh, old }) => (mesh.material = old)),
     undo() {
-      swaps.forEach(({ mesh, old }) => (mesh.material = old));
+      this.revert();
       made.forEach((material) => material.dispose());
     },
   };

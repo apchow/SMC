@@ -46,6 +46,19 @@ await check("High asks for no Photoreal file", async (page) => {
   assert.deepEqual(faults(page), []);
 });
 
+await check("opening in Photoreal goes straight there, also as the page's preference", async (page) => {
+  for (const how of ["quality", "prefer"]) {
+    await page.open(view("v5", "&paused").replace("quality=high", `${how}=photoreal`));
+    assert.equal(await page.run("return viewer.quality"), "Photoreal");
+    await page.until(READY);
+  }
+  await page.run("localStorage.setItem('agrisim.quality', 'medium')"); // the visitor's own choice wins
+  await page.open(view("v5", "&paused").replace("quality=high", "prefer=photoreal"));
+  assert.equal(await page.run("return viewer.quality"), "Medium");
+  await page.run("localStorage.clear()");
+  assert.deepEqual(faults(page), []);
+});
+
 await check("the preview gives way to full detail, and a detail map that fails leaves the preview", async (page) => {
   await page.open(view("v5", "&paused"));
   await page.run("viewer.setQuality('photoreal')");

@@ -129,3 +129,28 @@ def test_history_is_left_to_the_browser_and_rules_are_locked(server: Any) -> Non
         assert client.get(page).status_code == 200
     # Old and new scripts must not mix after a deploy.
     assert client.get("/viewer/app.js").headers["cache-control"] == "no-cache"
+
+
+def test_a_full_lockout_also_refuses_the_right_password(
+    server: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # The same route as the Space and a laptop: writable rules behind a password.
+    monkeypatch.setattr(server, "STATELESS", False)
+    monkeypatch.setattr(server, "ADMIN_PASSWORD", "right")
+    monkeypatch.setattr(server, "SAVED_RULES", tmp_path / "rules.yaml")
+    monkeypatch.setattr(server, "_AUTH_FAILS", {})
+    monkeypatch.setattr(server, "_AUTH_ALL", {})
+    client = TestClient(server.app)
+    body = {"rules": server.rules().rules.model_dump(), "by": "tester", "note": ""}
+
+    def save(password: str, who: str, **changes: str) -> int:
+        headers = {"X-Admin-Password": password, "X-Forwarded-For": who}
+        return client.post("/api/rules", json=body | changes, headers=headers).status_code
+
+    assert [save("wrong", "10.0.0.1") for _ in range(5)] == [403] * 5
+    assert save("right", "10.0.0.1") == 429
+    assert save("right", "10.0.0.2", by="   ") == 422
+    assert save("right", "10.0.0.2") == 200
+    for n in range(25):
+        save("wrong", f"10.0.1.{n}")
+    assert save("right", "10.0.0.3") == 429  # the shared limit

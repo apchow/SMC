@@ -143,7 +143,8 @@ async function init() {
       }
     }
     $('go').disabled = false;
-    const latest = runs.length && await api('/api/run?id=' + encodeURIComponent(runs[0].id));
+    // A saved run that can no longer be rebuilt must not stop the page: show the example instead.
+    const latest = runs.length && await api('/api/run?id=' + encodeURIComponent(runs[0].id)).catch(() => null);
     if (!started) {
       display(latest || null);
       if (busy) $('statusText').textContent = 'Another survey is running';

@@ -88,12 +88,12 @@ def main() -> None:
             repo_id=SPACE,
             repo_type="space",
             commit_message=f"Deploy from SMC ({sha})",
-            delete_patterns=[
-                "agrisim/**/*.py",
-                "agrisim/viewer3d/**/*",
-                "configs/**/*.yaml",
+            delete_patterns=[  # fnmatch: * also crosses folders
+                "agrisim/*.py",
+                "agrisim/viewer3d/*",
+                "configs/*.yaml",
                 "benchmarks/v1/worlds/*.yaml",
-                "web/**/*",
+                "web/*",
             ],
         )
     print(f"deployed: https://huggingface.co/spaces/{SPACE}")

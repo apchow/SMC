@@ -80,8 +80,9 @@ MAX_RETAINED_JOBS = 200
 JOB_TTL_S = 3600.0
 RUN_RATE_LIMIT = (10, 60.0)  # max 10 POST /api/runs per 60 s per client IP
 RECOMPUTE_LIMIT = (60, 60.0)  # max 60 surveys computed per 60 s per client IP, stateless server
-MAX_TEMP_RUNS = 100  # run folders kept on one stateless server
+MAX_TEMP_RUNS = 20  # kept on one stateless server: a scene can be 11 MB, /tmp holds 500 MB
 AUTH_FAIL_LIMIT = (5, 300.0)  # max 5 bad admin password attempts per 5 min per client IP
+AUTH_FAIL_ALL = (30, 300.0)  # across all clients, because X-Forwarded-For can be made up
 CSP = (
     "default-src 'self'; "
     "script-src 'self' 'unsafe-inline'; "
@@ -97,6 +98,7 @@ CSP = (
 JOBS: dict[str, dict[str, Any]] = {}
 JOBS_LOCK = threading.Lock()
 ONE_AT_A_TIME = threading.Lock()  # a survey takes most of a CPU and a few hundred MB
+WAITING = threading.BoundedSemaphore(8)  # stateless requests that may hold a thread for that lock
 RULES_LOCK = threading.Lock()
 EXAMPLE_LOCK = threading.Lock()
 _EXAMPLE_BYTES: bytes | None = None
@@ -105,6 +107,7 @@ _RMSE_CACHE: dict[tuple[str, int], list[float | None]] = {}
 _RATE_LOCK = threading.Lock()
 _RUN_HITS: dict[str, deque[float]] = {}
 _AUTH_FAILS: dict[str, deque[float]] = {}
+_AUTH_ALL: dict[str, deque[float]] = {}
 
 
 def rules() -> RulesFile:
@@ -151,6 +154,13 @@ def _check_rate(buckets: dict[str, deque[float]], key: str, limit: int, window_s
             for k in stale:
                 buckets.pop(k, None)
         return True
+
+
+def _full(buckets: dict[str, deque[float]], key: str, limit: int, window_s: float) -> bool:
+    """True when the sliding window already holds the limit. Adds nothing."""
+    now = time.monotonic()
+    with _RATE_LOCK:
+        return sum(now - t <= window_s for t in buckets.get(key, ())) >= limit
 
 
 def _client_key(request: Request) -> str:
@@ -210,7 +220,7 @@ class SurveyRequest(BaseModel):
 
 class RulesRequest(BaseModel):
     rules: dict[str, Any]
-    by: str = Field(min_length=1, max_length=80)
+    by: str = Field(min_length=1, max_length=80, pattern=r"\S")
     note: str = Field(default="", max_length=500)
 
 
@@ -267,16 +277,21 @@ def _ensure_stateless_run(run_id: str, request: Request) -> None:
     if parsed is None or _has_run(run_id):  # a saved run never waits for one being computed
         return
     folder = STORE.root / run_id
-    with ONE_AT_A_TIME:
-        if _has_run(run_id):
-            return
-        if not _check_rate(_RUN_HITS, f"compute {_client_key(request)}", *RECOMPUTE_LIMIT):
-            raise HTTPException(429, "The simulator is busy. Please wait a minute.")
-        kept = sorted(STORE.root.glob("demo-run.*"), key=lambda p: p.stat().st_mtime)
-        for old in kept[: max(0, len(kept) - MAX_TEMP_RUNS + 1)]:
-            shutil.rmtree(old, ignore_errors=True)
-        folder.mkdir(exist_ok=True)
-        _run_and_store(*parsed, folder)
+    if not WAITING.acquire(blocking=False):
+        raise HTTPException(429, "The simulator is busy. Please wait a minute.")
+    try:
+        with ONE_AT_A_TIME:
+            if _has_run(run_id):
+                return
+            if not _check_rate(_RUN_HITS, f"compute {_client_key(request)}", *RECOMPUTE_LIMIT):
+                raise HTTPException(429, "The simulator is busy. Please wait a minute.")
+            kept = sorted(STORE.root.glob("demo-run.*"), key=lambda p: p.stat().st_mtime)
+            for old in kept[: max(0, len(kept) - MAX_TEMP_RUNS + 1)]:
+                shutil.rmtree(old, ignore_errors=True)
+            folder.mkdir(exist_ok=True)
+            _run_and_store(*parsed, folder)
+    finally:
+        WAITING.release()
 
 
 def _survey(job: str, req: SurveyRequest, seed: int) -> None:
@@ -571,10 +586,15 @@ def set_rules(
     _check_origin(request)
     if _locked():
         raise HTTPException(403, "Changing the rules needs the admin password.")
-    if ADMIN_PASSWORD and not _password_ok(x_admin_password):
-        if not _check_rate(_AUTH_FAILS, _client_key(request), *AUTH_FAIL_LIMIT):
+    if ADMIN_PASSWORD:
+        key = _client_key(request)
+        # Refuse before comparing, or the right guess would still get through a full bucket.
+        if _full(_AUTH_FAILS, key, *AUTH_FAIL_LIMIT) or _full(_AUTH_ALL, "", *AUTH_FAIL_ALL):
             raise HTTPException(429, "Too many failed password attempts. Try again later.")
-        raise HTTPException(403, "Changing the rules needs the admin password.")
+        if not _password_ok(x_admin_password):
+            _check_rate(_AUTH_FAILS, key, *AUTH_FAIL_LIMIT)
+            _check_rate(_AUTH_ALL, "", *AUTH_FAIL_ALL)
+            raise HTTPException(403, "Changing the rules needs the admin password.")
     try:
         new = Rules(**req.rules)
     except ValidationError as exc:

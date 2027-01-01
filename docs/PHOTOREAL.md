@@ -37,7 +37,7 @@ Built on `c5c93f29c73328c7a3c3b9d431bf4f96a4d5750b`.
 
 When someone switches to Photoreal, the last preset stays on screen while it loads its 512-pixel previews (0.3 MB) and compiles its shaders. When the viewer opens in Photoreal, this happens behind the loading screen and High is never drawn. `maps.js` then fetches the full maps, decodes them in a worker and uploads one texture at a time between frames, and the previews stay in use if that fails. A missing map, a shader that does not compile, full graphics memory, fewer than 16 texture units or a lost graphics context all bring that preset back and say why. It also becomes the remembered choice, so a reload does not try Photoreal again. The survey, time, camera and map are kept.
 
-While playing, the picture is drawn just small enough to hold 60 frames a second, down to half size, and sharpened. The size that worked is remembered. Screen-space shade is left out while moving, because it costs a whole extra pass. A paused picture is always full size with everything on. Viewers up to 835 pixels wide, and devices that report 4 GB of memory or less, get 1024-pixel maps, fewer relief steps and 8 renders per paused picture.
+While playing, the picture is drawn just small enough to hold 60 frames a second if it can, down to 55% size but never below half a megapixel, and sharpened. If drawing smaller does not help, the sharper size returns. The size that worked is remembered. Screen-space shade is left out while moving, because it costs a whole extra pass. A paused picture is always full size with everything on. Viewers up to 835 pixels wide, and devices that report 4 GB of memory or less, get 1024-pixel maps, fewer relief steps and 8 renders per paused picture.
 
 ## Limits and estimates
 
@@ -57,11 +57,11 @@ Intel UHD Graphics (integrated, 13th Gen Core i5-13420H, 16 GB), headless Chrome
 | Survey | Preset | Ready (s) | Data read (MB) | Median frame (ms) | p95 (ms) | Picture scale | Textures |
 |---|---|---|---|---|---|---|---|
 | v5 | high | 13.1 | 17.8 | 133 | 150 | 1 | 34 |
-| v5 | photoreal | 7.6 | 18.1 | 17 | 34 | 0.5 | 36 |
+| v5 | photoreal | 9.9 | 18.1 | 33 | 34 | 0.55 | 35 |
 | monsoon | high | 14.4 | 18.0 | 133 | 150 | 1 | 39 |
-| monsoon | photoreal | 18.9 | 18.4 | 33 | 34 | 0.5 | 42 |
+| monsoon | photoreal | 7.9 | 18.4 | 33 | 34 | 0.55 | 41 |
 
-**The 30 fps target at 1080p is met on this integrated chip**: about 60 a second on a dry field and a steady 30 in heavy rain. High does not meet it. The moving picture is drawn at half size here; faster chips get a larger one. Ready times above 10 s include a cold start of the browser. Other programs were using the same chip, so single runs vary: with about 1 GB of free memory the same survey took 52 s to open and played at a median of 48 ms. It has not been measured on a dedicated graphics card or a real phone.
+**The 30 fps target at 1080p is met on this integrated chip**: a steady 30 a second on a dry field and in heavy rain. High does not meet it. The moving picture is drawn at 55% size here; faster chips get a larger one. Ready times above 10 s include a cold start of the browser. Other programs were using the same chip, so single runs vary: with about 1 GB of free memory an earlier build took 52 s to open the same survey and played at a median of 48 ms. In a 1016 x 703 view, the size of the Simulator page's replay, this build played at a median of 27 ms. It has not been measured on a dedicated graphics card or a real phone.
 
 What made the difference, per frame of the V5 survey: 17.4 million triangles became about 1.5 million, because the original draws every leaf, tomato and clod of the whole field up to three times. By GPU timer, a Photoreal frame at 70% size took 20 to 23 ms.
 

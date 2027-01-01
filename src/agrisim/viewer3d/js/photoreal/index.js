@@ -16,7 +16,7 @@ import { createSuspension } from "./suspension.js";
 // It aims for a steady 60 a second: a pace in between makes a 60 Hz screen alternate and looks uneven.
 const SLOW = 20; // ms per frame
 const QUICK = 17.3;
-const SIZES = [[1, 4], [0.85, 4], [0.8, 2], [0.7, 2], [0.62, 0], [0.5, 0]]; // share of full size, samples per pixel
+const SIZES = [[1, 4], [0.85, 4], [0.8, 2], [0.7, 2], [0.62, 2], [0.55, 2]]; // share of full size, samples per pixel
 
 const SIZE_KEY = "agrisim.photorealSize";
 function rememberedSize() {
@@ -136,6 +136,8 @@ export async function enablePhotoreal({ view, D, field, plants, rover, cam, sign
   let pace = 0; // smoothed frame time
   let mirrored = false;
   let since = 0; // frames since the size changed
+  let before = null; // size and pace ahead of the last reduction
+  let rest = 0; // frames without another reduction, after one that did not help
   let patience = 90; // frames of good pace before trying a larger picture, longer after each failure
   let frames = 0;
   let paused = true; // so that at least one frame is drawn, however slow the first ones are
@@ -194,7 +196,18 @@ export async function enablePhotoreal({ view, D, field, plants, rover, cam, sign
       if (playing && ms < 500 && !held) {
         since++;
         if (since > 3) pace = since === 4 ? ms : pace + (ms - pace) * 0.18; // the first frames at a new size are not typical
-        if (since > 12 && pace > SLOW && scale < SIZES.length - 1) {
+        if (rest > 0) rest--;
+        if (before && since === 45) {
+          // Something other than the picture sets the pace, so keep the sharper size.
+          if (pace > before.pace * 0.85) {
+            scale = before.scale;
+            since = 0;
+            rest = 3600;
+            rememberSize(scale);
+          }
+          before = null;
+        } else if (since > 12 && pace > SLOW && rest === 0 && scale < SIZES.length - 1) {
+          before ??= { scale, pace };
           if (since < 300) patience = Math.max(3600, patience * 2); // the larger size did not hold: leave it for a minute
           // Far too slow: go straight to a size that should fit instead of stuttering through each one.
           scale = Math.min(SIZES.length - 1, scale + (pace > SLOW * 2 ? 3 : pace > SLOW * 1.4 ? 2 : 1));

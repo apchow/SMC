@@ -128,7 +128,10 @@ def test_history_is_left_to_the_browser_and_rules_are_locked(server: Any) -> Non
     for page in ("/", "/console", "/web/history.js", "/viewer/index.html"):
         assert client.get(page).status_code == 200
     # Old and new scripts must not mix after a deploy.
-    assert client.get("/viewer/app.js").headers["cache-control"] == "no-cache"
+    viewer = client.get("/viewer/app.js").headers
+    assert viewer["cache-control"] == "no-cache"  # the browser asks every time
+    assert viewer["vercel-cdn-cache-control"] == "max-age=31536000"  # the edge answers
+    assert "vercel-cdn-cache-control" not in client.get("/viewer/missing.js").headers
 
 
 def test_a_full_lockout_also_refuses_the_right_password(

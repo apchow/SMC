@@ -341,6 +341,10 @@ async def _security_and_cache_headers(request: Request, call_next: Any) -> Respo
     if path.startswith(("/web/", "/viewer/")):
         # Checked on every visit: after a deploy, old and new scripts must never mix.
         response.headers.setdefault("Cache-Control", "no-cache")
+        if STATELESS and response.status_code == 200:
+            # Vercel's edge may keep them: each deployment has its own cache. Without this every
+            # file takes a trip through Python, about a second each.
+            response.headers["Vercel-CDN-Cache-Control"] = "max-age=31536000"
     return response
 
 

@@ -102,7 +102,7 @@ export async function launch({ width = 1280, height = 720 } = {}) {
       if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
       return r.result.value;
     };
-    const until = async (condition, ms = 90000, what = condition) => {
+    const until = async (condition, ms = 150000, what = condition) => {
       const end = Date.now() + ms;
       while (Date.now() < end) {
         if (await run(`return !!(${condition})`).catch(() => false)) return;

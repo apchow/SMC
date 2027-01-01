@@ -50,33 +50,29 @@ function plan(renderer) {
  * Compile every shader in the background while the old preset keeps playing. Otherwise the first
  * Photoreal frame, and later the first flag or rain drop, would freeze the picture for seconds.
  */
-async function compileAhead({ renderer, scene, camera }, ground, soil, swaps) {
-  const models = new THREE.Group();
-  models.add(new THREE.Mesh(ground.geometry, soil));
-  for (const { mesh, material } of swaps) {
-    if (!mesh.isInstancedMesh) {
-      models.add(new THREE.Mesh(mesh.geometry, material));
-      continue;
-    }
-    const one = new THREE.InstancedMesh(mesh.geometry, material, 1);
-    if (mesh.instanceColor) one.setColorAt(0, new THREE.Color(1, 1, 1));
-    models.add(one);
-  }
+async function compileAhead({ renderer, scene, camera }, ground, soil, finish) {
   // Shaders differ between the screen and a texture, and the scene is drawn into a texture.
   const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
-  const into = (work) => {
-    const before = renderer.getRenderTarget();
-    renderer.setRenderTarget(target);
-    try {
-      return work();
-    } finally {
-      renderer.setRenderTarget(before);
-    }
-  };
+  const before = renderer.getRenderTarget();
+  const plain = ground.material;
+  let ready;
+  // The new materials are on only while three.js collects them, so no frame is drawn with them yet.
+  finish.apply();
+  ground.material = soil;
+  renderer.setRenderTarget(target);
   try {
-    await Promise.all([into(() => renderer.compileAsync(models, camera, scene)), into(() => renderer.compileAsync(scene, camera))]);
+    ready = renderer.compileAsync(scene, camera);
   } finally {
-    for (const model of models.children) if (model.isInstancedMesh) model.dispose();
+    renderer.setRenderTarget(before);
+    ground.material = plain;
+    finish.revert();
+  }
+  // Nothing may be drawing yet, and without a flush the browser would not pass the work on.
+  const push = setInterval(() => renderer.getContext().flush(), 50);
+  try {
+    await ready;
+  } finally {
+    clearInterval(push);
     target.dispose();
   }
 }
@@ -98,7 +94,7 @@ export async function enablePhotoreal({ view, D, field, plants, rover, cam, sign
   const soil = soilMaterial(plainGround, scans, profile, budget);
   const finish = dress({ rover: rover.root, leaves: plants[0], profile, weathered: rover.weathered });
   try {
-    await compileAhead(view, field.ground, soil.material, finish.swaps);
+    await compileAhead(view, field.ground, soil.material, finish);
     signal.throwIfAborted();
   } catch (err) {
     renderer.debug.onShaderError = report;

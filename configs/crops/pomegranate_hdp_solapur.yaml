@@ -1,6 +1,6 @@
 # Pomegranate — High-Density Bhagwa (Solapur / Nashik / Koppal — Black Cotton Vertisol).
 # Clear alley = 4.50 - 2*1.25 = 2.000 m (EXCELLENT PASS vs V3 0.5958 m); headland >= 3.45 m.
-extends: ../scenarios/rover_v3.yaml
+extends: ../scenarios/rover_v5.yaml
 
 field:
   length_x: 60.0  # PLACEHOLDER: calibrate

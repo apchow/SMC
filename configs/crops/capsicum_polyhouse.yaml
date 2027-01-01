@@ -1,6 +1,6 @@
 # V3 FAIL. PolyRover concept. The side arm and bed height are not modelled.
 # PRIOR: India dossier 02, sections 2 and 3. All dimensions require field checks.
-extends: [../scenarios/rover_v3.yaml, ../soils/red_sandy_loam_alfisol.yaml]
+extends: [../scenarios/rover_v5.yaml, ../soils/red_sandy_loam_alfisol.yaml]
 field:
   length_x: 40.0  # PLACEHOLDER: calibrate
   width_y: 24.0  # PLACEHOLDER: calibrate

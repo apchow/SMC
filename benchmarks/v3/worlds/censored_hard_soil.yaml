@@ -1,0 +1,9 @@
+# AgriBench v3 frozen world: v2's world as the censored_hard_soil preset stands with AgriRover V5. Never edit.
+extends: ../../v2/worlds/censored_hard_soil.yaml
+rover:
+  width: 0.392
+  length: 0.597
+  max_yaw_rate: 0.8
+  visual_model: v5
+probe:
+  insertion_time_s: 20.1

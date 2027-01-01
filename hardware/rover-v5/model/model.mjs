@@ -58,7 +58,8 @@ export const TOP = D.tele.foot + D.tele.len;
 export const LIFT = {
   lead: 2, ratio: 1, stages: 2, efficiency: 0.85 * 0.95, // screw, then the doubling belt [A]
    dragNm: 0.03,
-  lowerMmS: 50, insertMmS: 16.7, pullMmS: 25, raiseMmS: 50, rampS: 0.2,
+  // Every move keeps at least 1.8 times the torque it needs (check.mjs) on the assumed curve below.
+  lowerMmS: 80, insertMmS: 25, pullMmS: 40, raiseMmS: 80, rampS: 0.2,
   // Usable motor torque against speed at 36 V [A]: replace with the chosen motor's datasheet curve.
   curve: [[0, 0.6], [200, 0.55], [400, 0.42], [600, 0.31], [900, 0.2], [1200, 0.12], [1500, 0.05]],
   pushN: 240, clayN: 107.5, dryN: 228.8, // push limit; pull-out and dry crust as in V3 [A]

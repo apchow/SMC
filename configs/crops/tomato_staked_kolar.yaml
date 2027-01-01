@@ -1,6 +1,6 @@
 # Staked Hybrid Tomato (Kolar / Chikkaballapur / Madanapalle — Red Sandy Loam Alfisol).
 # Clear lane = 1.50 - 2*0.30 = 0.900 m (PASSES AgriRover V3 0.5958 m minimum by +304 mm).
-extends: ../scenarios/rover_v3.yaml
+extends: ../scenarios/rover_v5.yaml
 
 field:
   length_x: 40.0  # PLACEHOLDER: calibrate

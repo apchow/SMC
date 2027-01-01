@@ -1,0 +1,2 @@
+# AgriBench v3 frozen world: v2's world as the rover_v2 preset stands with AgriRover V5. Never edit.
+extends: ../../v2/worlds/rover_v2.yaml

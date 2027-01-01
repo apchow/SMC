@@ -1,6 +1,6 @@
 # Banana — Tissue-Culture Grand Naine G-9 (Jalgaon MH / TN / KA — Black Cotton Vertisol).
 # Clear alley = 1.80 - 2*0.40 = 1.000 m (GOOD PASS vs V3 0.5958 m; ~80% roots in top 0.3-0.4 m).
-extends: ../scenarios/rover_v3.yaml
+extends: ../scenarios/rover_v5.yaml
 
 field:
   length_x: 50.0  # PLACEHOLDER: calibrate

@@ -1,0 +1,5 @@
+# AgriBench v3 frozen world: v2's world as the india_solapur_pomegranate_v3 preset stands with AgriRover V5. Never edit.
+extends: ../../v2/worlds/india_solapur_pomegranate_v3.yaml
+rover:
+  length: 0.597
+  visual_model: v5

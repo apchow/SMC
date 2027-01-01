@@ -1,0 +1,7 @@
+# AgriBench v3 frozen world: v2's world as the india_maharashtra_sugarcane_early_v3 preset stands with AgriRover V5. Never edit.
+extends: ../../v2/worlds/india_maharashtra_sugarcane_early_v3.yaml
+rover:
+  length: 0.597
+  visual_model: v5
+probe:
+  insertion_time_s: 31.5

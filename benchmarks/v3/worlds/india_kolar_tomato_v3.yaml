@@ -1,0 +1,7 @@
+# AgriBench v3 frozen world: v2's world as the india_kolar_tomato_v3 preset stands with AgriRover V5. Never edit.
+extends: ../../v2/worlds/india_kolar_tomato_v3.yaml
+rover:
+  length: 0.597
+  visual_model: v5
+probe:
+  insertion_time_s: 20.1

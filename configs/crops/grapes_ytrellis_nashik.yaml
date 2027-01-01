@@ -1,6 +1,6 @@
 # Table Grapes — Extended Y-Trellis (Nashik / Sangli / Vijayapura — Black Cotton Vertisol).
 # Clear alley = 2.70 - 2*0.45 = 1.800 m (EXCELLENT PASS vs V3 0.5958 m; canopy overhead > 1.4 m).
-extends: ../scenarios/rover_v3.yaml
+extends: ../scenarios/rover_v5.yaml
 
 field:
   length_x: 60.0  # PLACEHOLDER: calibrate

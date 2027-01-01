@@ -8,3 +8,12 @@ mapping:
     threshold: 0.20        # PLACEHOLDER: calibrate (should equal probe.hard_soil.hard_below)
     min_readings: 3        # valid readings needed before the prior mean and sd are used
     sigma_floor: 0.01      # PLACEHOLDER: calibrate (VWC)
+
+rover:                     # AgriRover V5, as in configs/demo.yaml
+  visual_model: v5
+  width: 0.392
+  length: 0.597
+  max_yaw_rate: 0.8        # PLACEHOLDER: calibrate
+
+probe:
+  insertion_time_s: 20.1   # V5 dry probe stop

@@ -22,18 +22,19 @@ from agrisim.verdict import Facts, load_rules
 
 ROOT = Path(__file__).resolve().parents[1]
 V2 = ROOT / "benchmarks/v2"
+V3 = ROOT / "benchmarks/v3"
 RULES = load_rules(ROOT / "configs/verdict_rules.yaml").rules
 DEMO = ROOT / "configs/demo.yaml"
 
 
 def test_all_current_presets_and_draft_rules_have_frozen_equivalents():
-    spec = suite.load_suite(V2)
-    assert spec.version == 2 and not suite.lock_problems(V2)
+    spec = suite.load_suite(V3)
+    assert spec.version == 3 and not suite.lock_problems(V3)
     assert spec.field_protocol.rules == RULES
     live = [DEMO, *sorted((ROOT / "configs/scenarios").glob("*.yaml"))]
     assert {t.world for t in spec.tasks} == {f"worlds/{f.name}" for f in live}
     for path in live:
-        assert load(path) == load(V2 / "worlds" / path.name)
+        assert load(path) == load(V3 / "worlds" / path.name)
     assert {t.budget for t in spec.tasks if t.world.endswith("rover_v5.yaml")} == {10, 30, 60, 100}
 
 

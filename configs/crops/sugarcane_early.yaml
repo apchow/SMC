@@ -1,6 +1,6 @@
 # Months 1 to 6 only. V3 FAIL for lodged cane.
 # PRIOR: India dossier 02, sections 2 and 3. All dimensions require field checks.
-extends: [../scenarios/rover_v3.yaml, ../soils/black_cotton_vertisol.yaml]
+extends: [../scenarios/rover_v5.yaml, ../soils/black_cotton_vertisol.yaml]
 field:
   length_x: 40.0  # PLACEHOLDER: calibrate
   width_y: 24.0  # PLACEHOLDER: calibrate

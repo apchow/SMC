@@ -11,8 +11,10 @@ Back to [README.md](README.md). A design on paper: nothing has been bought or bu
 | Weight (kg) | 33.6 | 33.5 |
 | Probe depth (mm) | 100 | 100 |
 | Lane needed (mm, of a 600 mm lane) | 591 | 591 |
-| Time per probe stop (s) | 26.7 | 26.7 |
+| Time per probe stop (s) | 26.7 | 20.1 |
 | Tipping angle, sideways and lengthways (degrees) | 38, 39 | 40, 40 |
+
+V5 moves its lift faster than V4: 80 mm/s to lower and raise, 25 mm/s to insert and 40 mm/s to pull out. Every move keeps at least 1.8 times the torque it needs, on an assumed motor curve. Measure that curve before relying on 20.1 s.
 
 The two weights are not measured the same way. V4's list is an estimate that leaves out some drawn metal. V5's metal is weighed from the drawing, so it cannot drift from the design.
 

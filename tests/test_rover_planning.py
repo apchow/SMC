@@ -171,9 +171,9 @@ def test_planned_survey_waits_out_the_rain() -> None:
     rain = load(Path(__file__).resolve().parents[1] / "configs" / "scenarios" / "rain_shower.yaml")
     assert rain.weather is not None
     over = max(e.start_s + e.duration_s for e in rain.weather.rain)
-    res = run_survey(rain, 0, PLANNED, budget=60, deadline=3000.0)
-    assert max(r.t for r in res.readings) <= 3000.0
-    assert sum(r.t >= over for r in res.readings) >= 40  # spatial coverage: 15 of 60
+    res = run_survey(rain, 0, PLANNED, budget=60, deadline=3600.0)  # a stop takes 20.1 s
+    assert max(r.t for r in res.readings) <= 3600.0
+    assert sum(r.t >= over for r in res.readings) >= 40  # spatial coverage: 27 of 60
 
 
 def test_dov_bids_only_on_the_most_uncertain_cells(cfg: SimConfig) -> None:

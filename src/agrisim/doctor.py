@@ -71,8 +71,12 @@ def run_doctor(repo_root: Path, store_root: Path | None = None) -> DoctorReport:
     else:
         checks.append(DoctorCheck("configs", "FAIL", f"missing directory: {cfg_dir}"))
 
-    # 2. Verify both protocols independently from any saved run results.
-    for version, label in (("v1", "agribench_lock"), ("v2", "agribench_v2_lock")):
+    # 2. Verify each protocol independently from any saved run results.
+    for version, label in (
+        ("v1", "agribench_lock"),
+        ("v2", "agribench_v2_lock"),
+        ("v3", "agribench_v3_lock"),
+    ):
         suite_dir = root / "benchmarks" / version
         issues = lock_problems(suite_dir)
         if not issues:

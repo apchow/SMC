@@ -52,7 +52,7 @@ def test_1_clearance_includes_the_tracking_allowance() -> None:
     tight = demo(rover__length=0.8, rover__safety_margin=0.0, field__row_spacing=1.0)
     invalid({**tight, "field": {**tight["field"], "headland": 1.5}}, "tracking allowance")
     assert RoverConfig.model_validate(demo()["rover"]).tracking_allowance == pytest.approx(
-        0.0435, abs=5e-4
+        0.0493, abs=5e-4
     )
 
 
@@ -247,7 +247,7 @@ def test_review4_small_field_with_more_sites_than_grid_points() -> None:
         demo(
             field__length_x=5.0,
             field__width_y=2.4,
-            field__headland=1.5,
+            field__headland=1.6,
             survey__candidate_spacing=0.05,
         )
     )

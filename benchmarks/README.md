@@ -2,7 +2,7 @@
 
 ## Which suite to use
 
-For the submission, use [AgriBench v2](v2/README.md). It covers the 15 browser presets, four V5 probe budgets, simulated weather and row irrigation. Run `uv run --frozen agrisim suite --suite benchmarks/v2 --tier quick --workers 4 --fail-on hard`.
+For the current field presets, use [AgriBench v3](v3/README.md): the v2 tasks with AgriRover V5 as the default rover. [v2](v2/README.md) covers the 15 browser presets as they were before that, four V5 probe budgets, simulated weather and row irrigation. Run `uv run --frozen agrisim suite --suite benchmarks/v3 --tier quick --workers 4 --fail-on hard`.
 
 Use v1 for the historical comparison and learned policy. The default CLI and all v1 inputs remain unchanged. The protocol and historical runs below describe v1. The two versions use different tasks, comparisons and field samples.
 

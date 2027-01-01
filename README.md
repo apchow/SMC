@@ -289,7 +289,7 @@ The simulation, calibration, irrigation, and web stack work end to end; the main
 
 ## AgriRover V5 engineering review
 
-Select **Rover v5** in Simulator or use `configs/scenarios/rover_v5.yaml`. The V5 model has its own two-stage probe replay. A representative demonstration uses Planned survey, seed 37 and 60 stops. Compare it with 10 stops and seed 7 to see how a completed route can miss dry ground.
+V5 is the default rover in every field except the Rover v2 and v3 presets. Its two-stage probe replay takes 20.1 s per stop. A representative demonstration uses Planned survey, seed 37 and 60 stops. Compare it with 10 stops and seed 7 to see how a completed route can miss dry ground.
 
 Run `uv run --frozen python hardware/rover-v5/validation/study.py` with Node available, then open `output/engineering/V5-lab.html` to compare plate bending, traction, fan loss and bumps. Read the [results and physical test plan](docs/ROVER_DURABILITY.md) and [current competitor and solver review](docs/ROVER_LANDSCAPE.md) before selecting parts. The simulated design still needs bench and field verification.
 

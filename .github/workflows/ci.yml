@@ -21,6 +21,7 @@ jobs:
       # so CI and a local `uv run mypy` cannot drift apart.
       - run: uv run mypy
       - run: uv run pytest -q
+      - run: uv run --with fastapi==0.170.8 --with httpx pytest -q tests/test_vercel_app.py
       - name: Licence gate (no GPL/AGPL/LGPL)
         run: uv run pip-licenses --partial-match --fail-on "GPL;General Public License"
 

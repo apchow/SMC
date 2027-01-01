@@ -87,6 +87,9 @@ Deploy local commits to the Hugging Face Space (stages `huggingface_space/`, `sr
 ```powershell
 uv run --with huggingface_hub python scripts/deploy_huggingface_space.py --dry-run
 uv run --with huggingface_hub python scripts/deploy_huggingface_space.py
+
+# Same app on Vercel (needs the Vercel CLI and `vercel login`)
+uv run python scripts/deploy_vercel.py --prod
 ```
 
 ---

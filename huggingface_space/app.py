@@ -6,6 +6,9 @@ Laptop, from the repository root (then open http://127.0.0.1:7860):
 
 Runs are kept in the run store (`runs/` on the laptop, or the folder in SMC_RUNS): one folder per
 run plus `runs.sqlite`. The verdict is decided in code (agrisim.verdict), never by a model.
+
+On Vercel (scripts/deploy_vercel.py) no disk or memory outlives a request, so a run's id holds its
+whole request and any server can compute the run again: same config and seed, same outputs.
 """
 
 import csv
@@ -15,7 +18,9 @@ import json
 import mimetypes
 import os
 import secrets
+import shutil
 import sys
+import tempfile
 import threading
 import time
 import uuid
@@ -28,13 +33,20 @@ from urllib.parse import urlparse
 HERE = Path(__file__).resolve().parent
 ROOT = HERE if (HERE / "configs").is_dir() else HERE.parent  # Space layout, else the repository
 sys.path.insert(0, str(HERE))  # on the Space the deploy script puts agrisim/ next to this file
+STATELESS = "VERCEL" in os.environ  # only the temporary folder is writable, and it does not last
+if STATELESS:
+    os.environ.setdefault("MPLCONFIGDIR", str(Path(tempfile.gettempdir()) / "matplotlib"))
 
 from fastapi import Header, HTTPException, Request  # noqa: E402
 from fastapi.middleware.gzip import GZipMiddleware  # noqa: E402
 from fastapi.responses import FileResponse, Response  # noqa: E402
 from fastapi.staticfiles import StaticFiles  # noqa: E402
-from gradio import Server  # noqa: E402
 from pydantic import BaseModel, Field, ValidationError  # noqa: E402
+
+try:
+    from gradio import Server
+except ImportError:  # Vercel installs FastAPI only; gr.Server is a FastAPI app with a launcher
+    from fastapi import FastAPI as Server
 
 from agrisim.config import load  # noqa: E402
 from agrisim.io import new_dir, run_dir_name, save_run  # noqa: E402
@@ -56,7 +68,9 @@ FIELDS = sorted(
     for p in CONFIGS.rglob("*.yaml")
     if p.parent in (CONFIGS, CONFIGS / "scenarios") and p.name != "verdict_rules.yaml"
 )
-STORE = RunStore(Path(os.environ.get("SMC_RUNS", ROOT / "runs")))
+SLUGS = {f.removesuffix(".yaml").replace("/", "--"): f for f in FIELDS}
+RUNS_DIR = Path(tempfile.gettempdir()) / "smc-runs" if STATELESS else ROOT / "runs"
+STORE = RunStore(Path(os.environ.get("SMC_RUNS", RUNS_DIR)))
 SAVED_RULES = STORE.root / "verdict_rules.yaml"
 ADMIN_PASSWORD = os.environ.get("SMC_ADMIN_PASSWORD", "")
 ON_SPACE = "SPACE_ID" in os.environ
@@ -65,6 +79,8 @@ MAX_QUEUED_JOBS = 4
 MAX_RETAINED_JOBS = 200
 JOB_TTL_S = 3600.0
 RUN_RATE_LIMIT = (10, 60.0)  # max 10 POST /api/runs per 60 s per client IP
+RECOMPUTE_LIMIT = (60, 60.0)  # max 60 surveys computed per 60 s per client IP, stateless server
+MAX_TEMP_RUNS = 100  # run folders kept on one stateless server
 AUTH_FAIL_LIMIT = (5, 300.0)  # max 5 bad admin password attempts per 5 min per client IP
 CSP = (
     "default-src 'self'; "
@@ -198,29 +214,78 @@ class RulesRequest(BaseModel):
     note: str = Field(default="", max_length=500)
 
 
+def _run_and_store(req: SurveyRequest, seed: int, folder: Path | None = None) -> str:
+    """Run one survey, save it with its 3D scene and judge it; returns its id."""
+    cfg = load(CONFIGS / req.field)
+    key = survey_key(cfg, req.policy, req.stops, seed)
+    out_dir = folder or new_dir(STORE.root / "app", run_dir_name(seed))
+    curve = _SURVEY_CACHE.restore(key, out_dir)
+    if curve is None:
+        result = run_survey(cfg, seed, req.policy, budget=req.stops)
+        captured: dict[str, bytes] | None = {} if key is not None else None
+        save_run(result, out_dir, capture=captured)
+        data = scene_dict(result)
+        write_scene_data(data, out_dir, capture=captured)
+        curve = data["rmse"]
+        _SURVEY_CACHE.remember(key, out_dir, curve, captured)
+    # Even an identical run is judged with the current rules.
+    with RULES_LOCK:
+        cur_rules = rules()
+    run_id = STORE.add(out_dir, cur_rules, field=req.field)
+    _remember_curve((run_id, (out_dir / "scene.json").stat().st_mtime_ns), curve)
+    return run_id
+
+
+def _stateless_id(req: SurveyRequest, seed: int) -> str:
+    slug = req.field.removesuffix(".yaml").replace("/", "--")
+    return f"demo-run.{req.policy}.{req.stops}.{seed}.{slug}"
+
+
+def _parse_stateless_id(run_id: str) -> tuple[SurveyRequest, int] | None:
+    """The request a stateless run id stands for, or None unless it is exactly such an id."""
+    parts = run_id.split(".", 4)
+    if len(parts) != 5 or parts[4] not in SLUGS or parts[1] not in STRATEGIES:
+        return None
+    try:
+        req = SurveyRequest(
+            field=SLUGS[parts[4]], policy=parts[1], stops=int(parts[2]), seed=int(parts[3])
+        )
+    except ValueError:  # pydantic's ValidationError is one too
+        return None
+    if req.seed is None or _stateless_id(req, req.seed) != run_id:
+        return None
+    return req, req.seed
+
+
+def _has_run(run_id: str) -> bool:
+    return bool(STORE.get(run_id)) and (STORE.root / run_id / "scene.json").is_file()
+
+
+def _ensure_stateless_run(run_id: str, request: Request) -> None:
+    """Compute the run unless this server still has it."""
+    parsed = _parse_stateless_id(run_id)
+    if parsed is None or _has_run(run_id):  # a saved run never waits for one being computed
+        return
+    folder = STORE.root / run_id
+    with ONE_AT_A_TIME:
+        if _has_run(run_id):
+            return
+        if not _check_rate(_RUN_HITS, f"compute {_client_key(request)}", *RECOMPUTE_LIMIT):
+            raise HTTPException(429, "The simulator is busy. Please wait a minute.")
+        kept = sorted(STORE.root.glob("demo-run.*"), key=lambda p: p.stat().st_mtime)
+        for old in kept[: max(0, len(kept) - MAX_TEMP_RUNS + 1)]:
+            shutil.rmtree(old, ignore_errors=True)
+        folder.mkdir(exist_ok=True)
+        _run_and_store(*parsed, folder)
+
+
 def _survey(job: str, req: SurveyRequest, seed: int) -> None:
     """Worker thread: run, save, write the 3D scene, store with the current rules."""
     try:
         with ONE_AT_A_TIME:
             with JOBS_LOCK:
                 JOBS[job].update(state="running", updated=time.monotonic())
-            cfg = load(CONFIGS / req.field)
-            key = survey_key(cfg, req.policy, req.stops, seed)
-            out_dir = new_dir(STORE.root / "app", run_dir_name(seed))
-            curve = _SURVEY_CACHE.restore(key, out_dir)
-            if curve is None:
-                result = run_survey(cfg, seed, req.policy, budget=req.stops)
-                captured: dict[str, bytes] | None = {} if key is not None else None
-                save_run(result, out_dir, capture=captured)
-                data = scene_dict(result)
-                write_scene_data(data, out_dir, capture=captured)
-                curve = data["rmse"]
-                _SURVEY_CACHE.remember(key, out_dir, curve, captured)
-            # Even an identical run receives a new ID and the current rules.
-            with RULES_LOCK:
-                cur_rules = rules()
-            run_id = STORE.add(out_dir, cur_rules, field=req.field)
-            _remember_curve((run_id, (out_dir / "scene.json").stat().st_mtime_ns), curve)
+            run_id = _run_and_store(req, seed)
             with JOBS_LOCK:
                 JOBS[job].update(state="done", run=run_id, updated=time.monotonic())
     except Exception as exc:  # the page must hear about any failure, not poll forever
@@ -237,7 +302,9 @@ def _file(
     return FileResponse(path, filename=download, headers={"Cache-Control": cache})
 
 
-def _row_and_folder(run_id: str) -> tuple[dict[str, Any], Path]:
+def _row_and_folder(run_id: str, request: Request) -> tuple[dict[str, Any], Path]:
+    if STATELESS:
+        _ensure_stateless_run(run_id, request)
     result = STORE.get_with_folder(run_id)
     if result is None:
         raise HTTPException(404, "No such run.")
@@ -257,7 +324,8 @@ async def _security_and_cache_headers(request: Request, call_next: Any) -> Respo
     response.headers.setdefault("Content-Security-Policy", CSP)
     path = request.url.path
     if path.startswith(("/web/", "/viewer/")):
-        response.headers.setdefault("Cache-Control", "public, max-age=3600")
+        # Checked on every visit: after a deploy, old and new scripts must never mix.
+        response.headers.setdefault("Cache-Control", "no-cache")
     return response
 
 
@@ -284,6 +352,15 @@ def start_run(req: SurveyRequest, request: Request) -> dict[str, str]:
     if not _check_rate(_RUN_HITS, _client_key(request), *RUN_RATE_LIMIT):
         raise HTTPException(429, "Too many survey requests. Please wait a minute.")
     seed = secrets.randbelow(100) if req.seed is None else req.seed  # 0-99: development seeds
+    if STATELESS:  # a background thread would be frozen once this request ends
+        run_id = _stateless_id(req, seed)
+        try:
+            _ensure_stateless_run(run_id, request)
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise HTTPException(500, _safe_error_text(exc)) from exc
+        return {"job": run_id}
     job = uuid.uuid4().hex
     now = time.monotonic()
     with JOBS_LOCK:
@@ -299,6 +376,11 @@ def start_run(req: SurveyRequest, request: Request) -> dict[str, str]:
 @app.get("/api/jobs/{job}")
 def job_progress(job: str) -> dict[str, Any]:
     """queued, running, done (with the run id) or error (with the reason)."""
+    if STATELESS:
+        parsed = _parse_stateless_id(job)
+        if parsed is None:
+            raise HTTPException(404, "No such job.")
+        return {"state": "done", "seed": parsed[1], "run": job}
     with JOBS_LOCK:
         info = JOBS.get(job)
         if info is None:
@@ -309,14 +391,16 @@ def job_progress(job: str) -> dict[str, Any]:
 @app.get("/api/runs")
 def list_runs(limit: int = 500) -> dict[str, Any]:
     """Every stored run, newest first, with the verdict it was given when it was stored."""
+    if STATELESS:  # web/history.js keeps each visitor's own runs in their browser
+        return {"runs": [], "fields": FIELDS, "busy": False, "browser_history": True}
     cap = max(1, min(limit, 1000))
     return {"runs": STORE.runs(limit=cap), "fields": FIELDS, "busy": ONE_AT_A_TIME.locked()}
 
 
 @app.get("/api/run")
-def one_run(id: str) -> dict[str, Any]:
+def one_run(id: str, request: Request) -> dict[str, Any]:
     """One run, its probe stops in order ([t_s, x_m, y_m, value or null]) and what files it has."""
-    row, folder = _row_and_folder(id)
+    row, folder = _row_and_folder(id, request)
     stops: list[list[float | None]] = []
     probes = folder / "probes.csv"
     if probes.is_file():
@@ -361,8 +445,8 @@ def one_run(id: str) -> dict[str, Any]:
 
 
 @app.get("/api/run/readings.csv")
-def readings_csv(id: str) -> FileResponse:
-    _, folder = _row_and_folder(id)
+def readings_csv(id: str, request: Request) -> FileResponse:
+    _, folder = _row_and_folder(id, request)
     safe_name = "".join(c if c.isalnum() or c in "-_" else "_" for c in id)
     return _file(
         folder,
@@ -373,8 +457,8 @@ def readings_csv(id: str) -> FileResponse:
 
 
 @app.get("/api/run/irrigation_plan.csv")
-def irrigation_plan_csv(id: str) -> FileResponse:
-    _, folder = _row_and_folder(id)
+def irrigation_plan_csv(id: str, request: Request) -> FileResponse:
+    _, folder = _row_and_folder(id, request)
     safe_name = "".join(c if c.isalnum() or c in "-_" else "_" for c in id)
     return _file(
         folder,
@@ -385,8 +469,8 @@ def irrigation_plan_csv(id: str) -> FileResponse:
 
 
 @app.get("/api/run/valve_schedule.json")
-def valve_schedule_json(id: str) -> FileResponse:
-    _, folder = _row_and_folder(id)
+def valve_schedule_json(id: str, request: Request) -> FileResponse:
+    _, folder = _row_and_folder(id, request)
     safe_name = "".join(c if c.isalnum() or c in "-_" else "_" for c in id)
     return _file(
         folder,
@@ -404,7 +488,7 @@ def _compressed_scene(raw: bytes) -> bytes:
 
 @app.get("/api/run/scene.json")
 def scene_json(id: str, request: Request) -> Response:
-    _, folder = _row_and_folder(id)
+    _, folder = _row_and_folder(id, request)
     cache = "private, max-age=3600"
     path = folder / "scene.json"
     encodings = request.headers.get("accept-encoding", "").lower().split(",")
@@ -445,13 +529,13 @@ def example_scene() -> Response:
     return Response(
         content=_example_json_bytes(),
         media_type="application/json",
-        headers={"Cache-Control": "public, max-age=3600"},
+        headers={"Cache-Control": "public, max-age=3600, s-maxage=86400"},
     )
 
 
 @app.get("/api/run/maps.png")
-def maps_png(id: str) -> FileResponse:
-    _, folder = _row_and_folder(id)
+def maps_png(id: str, request: Request) -> FileResponse:
+    _, folder = _row_and_folder(id, request)
     return _file(folder, "maps.png", cache="private, max-age=3600")
 
 
@@ -469,8 +553,8 @@ def get_rules() -> dict[str, Any]:
 
 
 def _locked() -> bool:
-    """Rule changes need the admin password on a public Space; the laptop is local only."""
-    return ON_SPACE and not ADMIN_PASSWORD
+    """A public Space needs the admin password; a stateless server cannot keep changes."""
+    return STATELESS or (ON_SPACE and not ADMIN_PASSWORD)
 
 
 def _password_ok(supplied: str) -> bool:

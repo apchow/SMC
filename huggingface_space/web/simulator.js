@@ -109,7 +109,9 @@ $('survey').onsubmit = async event => {
     const state = await waitForSurvey(job, progress => {
       $('job').textContent = progress.state === 'queued' ? 'Waiting for the current survey to finish…' : 'Building the moisture maps for seed ' + progress.seed + '…';
     });
-    display(await api('/api/run?id=' + encodeURIComponent(state.run)), true);
+    const run = await api('/api/run?id=' + encodeURIComponent(state.run));
+    SurveyHistory.save(run);
+    display(run, true);
     if (compact.matches) $('settings').open = false;
   } catch (e) {
     error('Could not load the new survey. ' + e.message);
@@ -132,7 +134,7 @@ async function init() {
   for (const [key, label] of Object.entries(names)) $('field').add(new Option(label, key));
   api('/api/rules').then(showRules).catch(e => error('Targets unavailable. ' + e.message));
   try {
-    const {runs, fields, busy} = await api('/api/runs?limit=1');
+    const {runs, fields, busy} = SurveyHistory.apply(await api('/api/runs?limit=1'));
     for (const option of [...$('field').options]) if (!fields.includes(option.value)) option.remove();
     for (const key of fields) {
       if (![...$('field').options].some(o => o.value === key)) {

@@ -13,7 +13,6 @@ import tempfile
 from pathlib import Path
 
 import yaml
-from huggingface_hub import HfApi
 
 SPACE = "Auenchanters/SMC"
 ROOT = Path(__file__).resolve().parents[1]
@@ -81,6 +80,8 @@ def main() -> None:
         print(f"staged {len(files)} files ({total_mb:.2f} MiB)")
         if args.dry_run:
             return
+        from huggingface_hub import HfApi  # deploy_vercel.py stages the same files without it
+
         sha = _git_sha()
         HfApi().upload_folder(
             folder_path=stage,
